@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="theme-color" content="#101412" />
+  <meta name="referrer" content="no-referrer" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self' https: http://localhost:* http://127.0.0.1:* http://[::1]:*; object-src 'none'; base-uri 'none'; form-action 'self'" />
+  <link rel="manifest" href="./manifest.webmanifest" />
+  <link rel="icon" type="image/png" sizes="32x32" href="./icon-32.png" />
+  <link rel="icon" type="image/svg+xml" href="./icon.svg" />
+  <link rel="apple-touch-icon" href="./icon-192.png" />
+  <link rel="stylesheet" href="../src/startup.css" />
+  <title>Goodstuff-Work Standalone</title>
+</head>
+<body>
+  <div id="startup-splash" class="startup-splash" aria-hidden="true"><img src="./startup.svg" width="480" height="206" alt="" fetchpriority="high" /></div>
+  <div id="root" inert></div>
+  <script type="module" src="./main.jsx"></script>
+</body>
+</html>

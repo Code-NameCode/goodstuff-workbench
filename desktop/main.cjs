@@ -1,0 +1,117 @@
+const {spawn}=require('node:child_process');
+const {writeFile}=require('node:fs/promises');
+const electron = require('electron');
+const {app,ipcMain,WebContentsView,shell,safeStorage,Menu,dialog} = electron;
+const path=require('node:path');
+let win,server;
+const views=new Map();
+let active=null;
+function validUrl(raw){try{const u=new URL(raw);return ['https:','http:'].includes(u.protocol)?u.href:null;}catch{return null;}}
+async function capture(view,id,point=null){
+ const position=JSON.stringify(point);
+ const result=await view.webContents.executeJavaScript(`(()=>{const p=${position},sel=window.getSelection();let el=p?document.elementFromPoint(p.x,p.y):sel?.anchorNode?.parentElement;
+ if(!el||el.closest('input,textarea,[contenteditable],select'))el=null;
+ const selector=el?(()=>{let n=el,a=[];while(n&&n.nodeType===1&&a.length<8){let i=1,s=n;while((s=s.previousElementSibling))if(s.tagName===n.tagName)i++;a.unshift(n.localName+':nth-of-type('+i+')');n=n.parentElement;}return a.join(' > ');})():'';
+ const selected=el?String(sel||'').trim():'';
+ const text=selected||(el?.innerText||'').trim();
+ return {url:location.href,title:document.title||location.href,selector,text:text.slice(0,60000)};})()`,true);
+ if(!result.text)throw Error('Select visible text or right-click an element first. Form fields are excluded.');
+ return {...result,tabId:id};
+}
+function getView(id){
+ if(!/^[a-zA-Z0-9-]{1,80}$/.test(id))throw Error('Invalid browser tab');
+ if(views.has(id))return views.get(id);
+ const view=new WebContentsView({webPreferences:{partition:'persist:workbench-browser',sandbox:true,contextIsolation:true,nodeIntegration:false}});
+ view.webContents.setWindowOpenHandler(({url})=>{const u=validUrl(url);if(u)view.webContents.loadURL(u);return {action:'deny'};});
+ view.webContents.on('will-navigate',(e,url)=>{if(!validUrl(url))e.preventDefault();});
+ view.webContents.on('context-menu',(_e,p)=>{
+  Menu.buildFromTemplate([{label:'Send to Agent',click:async()=>{try{const r=await capture(view,id,{x:p.x,y:p.y});win?.webContents.send('browser:reference',{...r,attach:true});}catch(e){win?.webContents.send('browser:reference-error',e.message);}}},{label:'Copy selection',role:'copy',enabled:!!p.selectionText}]).popup({window:win});
+ });
+ view.webContents.on('before-input-event',(e,input)=>{if(input.type==='keyDown'&&(input.control||input.meta)&&input.key.toLowerCase()==='k'){e.preventDefault();win?.webContents.send('palette:open');}});
+ views.set(id,view);return view;
+}
+function hide(){if(active&&win&&!win.isDestroyed()){win.contentView.removeChildView(active);active=null;}}
+function trusted(e){return e.sender===win?.webContents;}
+let speechProcess;
+function stopSpeech(){
+ const current=speechProcess;
+ speechProcess=null;
+ if(current&&!current.killed)current.kill();
+}
+function speakText(text){
+ stopSpeech();
+ if(typeof text!=='string'||!text.trim())return Promise.resolve();
+ const script=[
+  'Add-Type -AssemblyName System.Speech',
+  '$voice = New-Object System.Speech.Synthesis.SpeechSynthesizer',
+  '$words = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String([Console]::In.ReadToEnd()))',
+  'try { $voice.Speak($words) } finally { $voice.Dispose() }'
+ ].join('; ');
+ return new Promise((resolve,reject)=>{
+  const child=spawn('powershell.exe',['-NoProfile','-NonInteractive','-Command',script],{windowsHide:true,stdio:['pipe','ignore','ignore']});
+  speechProcess=child;
+  child.once('error',reject);
+  child.once('close',code=>{
+   if(speechProcess!==child){resolve();return;}
+   speechProcess=null;
+   if(code===0)resolve();else reject(Error('Windows speech failed'));
+  });
+  child.stdin.on('error',()=>{});
+  child.stdin.end(Buffer.from(text.slice(0,120000),'utf8').toString('base64'));
+ });
+}
+async function create(){
+ if(safeStorage.isEncryptionAvailable() && (process.platform!=='linux'||safeStorage.getSelectedStorageBackend()!=='basic_text'))globalThis.workbenchSecretStorage={
+  encrypt:s=>safeStorage.encryptString(s),decrypt:b=>safeStorage.decryptString(b)
+ };
+ globalThis.workbenchBrowser={
+  list:()=>Array.from(views,([id,v])=>({id,url:v.webContents.getURL(),title:v.webContents.getTitle()})),
+  async navigate(id,url){const u=validUrl(url);if(!u)throw Error('Only HTTP and HTTPS URLs are supported');const v=getView(id);await v.webContents.loadURL(u);return {url:v.webContents.getURL()};},
+  async interact(id,action,selector,value){
+   const v=views.get(id);if(!v)throw Error('Browser tab not found');
+   if(!['click','fill'].includes(action)||typeof selector!=='string'||selector.length>500)throw Error('Invalid browser action');
+   const code='(()=>{const el=document.querySelector('+JSON.stringify(selector)+');if(!el)throw Error("Element not found");'+
+    (action==='click'?'el.click();':'if(!(el instanceof HTMLInputElement||el instanceof HTMLTextAreaElement))throw Error("Not a text field");el.focus();el.value='+JSON.stringify(String(value||'').slice(0,10000))+';el.dispatchEvent(new Event("input",{bubbles:true}));el.dispatchEvent(new Event("change",{bubbles:true}));')+'return true;})()';
+   return v.webContents.executeJavaScript(code,true);
+  },
+  async inspect(id){const v=views.get(id);if(!v)throw Error('Browser tab not found');return v.webContents.executeJavaScript("({url:location.href,title:document.title,text:document.body?.innerText.slice(0,30000),links:Array.from(document.querySelectorAll('a[href]')).slice(0,100).map(a=>({text:a.innerText.slice(0,120),url:a.href}))})");}
+ };
+ const {startServer,recoverInterface}=await import('../server/index.mjs');
+ server=startServer();
+ win=new electron.BrowserWindow({width:1500,height:950,minWidth:680,minHeight:480,backgroundColor:'#080808',icon:path.join(__dirname,'..','dist','icon-512.png'),...(process.platform==='win32'?{titleBarStyle:'hidden',titleBarOverlay:{color:'#080808',symbolColor:'#f0f0f0',height:32}}:{}),webPreferences:{preload:path.join(__dirname,'preload.cjs'),contextIsolation:true,nodeIntegration:false,sandbox:true}});
+ const recovery=async bundled=>{try{const answer=await dialog.showMessageBox(win,{type:'question',buttons:['Cancel','Restore'],defaultId:0,cancelId:0,message:bundled?'Restore the original Workbench interface?':'Restore the previous Workbench interface?',detail:'Projects, sessions and your editable draft will be retained.'});if(answer.response!==1)return;hide();recoverInterface({bundled});win.webContents.reloadIgnoringCache();}catch(e){dialog.showErrorBox('Recovery failed',e.message);}};
+ const menu=Menu.getApplicationMenu();
+ Menu.setApplicationMenu(Menu.buildFromTemplate([{label:'Workbench',submenu:[{label:'Restore previous interface',click:()=>recovery(false)},{label:'Restore original interface',accelerator:'CmdOrCtrl+Alt+R',click:()=>recovery(true)},{type:'separator'},{role:'quit'}]},...((menu?.items||[]).filter(i=>i.role!=='appMenu').map(i=>({label:i.label,submenu:i.submenu})))]));
+ win.on('hide',hide);
+ win.webContents.on('did-start-navigation',(_e,_url,_inPlace,isMainFrame)=>{if(isMainFrame)hide();});
+ win.webContents.setWindowOpenHandler(({url})=>{if(validUrl(url))shell.openExternal(url);return {action:'deny'};});
+ win.webContents.on('will-navigate',(e,url)=>{if(!url.startsWith('http://127.0.0.1:4317/'))e.preventDefault();});
+ ipcMain.on('external:open',(e,url)=>{if(trusted(e)&&validUrl(url))shell.openExternal(url);});
+ ipcMain.handle('message:save-markdown',async(event,name,text)=>{
+  if(!trusted(event)||typeof name!=='string'||typeof text!=='string')return;
+  const filename=name.replace(/[^a-zA-Z0-9 _.-]/g,'').slice(0,90)||'Agent response.md';
+  const result=await dialog.showSaveDialog(win,{defaultPath:filename,filters:[{name:'Markdown',extensions:['md']}]});
+  if(!result.canceled&&result.filePath)await writeFile(result.filePath,text,'utf8');
+ });
+ if(process.platform==='win32'){
+  ipcMain.handle('speech:read',(event,text)=>trusted(event)?speakText(text):undefined);
+  ipcMain.on('speech:stop',event=>{if(trusted(event))stopSpeech();});
+  win.on('closed',stopSpeech);
+ }
+ ipcMain.on('browser:navigate',(e,id,url)=>{if(!trusted(e))return;const u=validUrl(url);if(u)getView(id).webContents.loadURL(u).catch(()=>{});});
+ ipcMain.handle('browser:open-external',async(e,id,fallback)=>{
+  if(!trusted(e))throw Error('Access denied');
+  const url=validUrl(views.get(id)?.webContents.getURL())||validUrl(fallback);
+  if(!url)throw Error('Open a browser page first');
+  await shell.openExternal(url);
+ });
+ ipcMain.on('browser:bounds',(e,id,b,show)=>{if(!trusted(e))return;const view=show?getView(id):views.get(id);if(!show){if(active===view)hide();return;}if(!view)return;if(active!==view){hide();win.contentView.addChildView(view);active=view;}const size=win.getContentBounds();const x=Math.max(0,Math.min(size.width,Math.round(b.x||0))),y=Math.max(0,Math.min(size.height,Math.round(b.y||0)));view.setBounds({x,y,width:Math.max(0,Math.min(size.width-x,Math.round(b.width||0))),height:Math.max(0,Math.min(size.height-y,Math.round(b.height||0)))});});
+ ipcMain.handle('browser:capture',async(e,id)=>{if(!trusted(e))throw Error('Access denied');const v=views.get(id);if(!v)throw Error('Open a browser page first');return capture(v,id);});
+ ipcMain.on('browser:close',(e,id)=>{if(!trusted(e))return;const v=views.get(id);if(v){if(active===v)hide();v.webContents.close();views.delete(id);}});
+ ipcMain.on('browser:action',(e,id,action)=>{if(!trusted(e))return;const h=views.get(id)?.webContents.navigationHistory;if(!h)return;if(action==='back'&&h.canGoBack())h.goBack();if(action==='forward'&&h.canGoForward())h.goForward();});
+ await win.loadURL('http://127.0.0.1:4317/');
+ win.on('closed',()=>{for(const v of views.values())v.webContents.close();views.clear();win=null;active=null;});
+}
+app.whenReady().then(create).catch(e=>{console.error(e);app.quit();});
+app.on('window-all-closed',()=>{server?.close();app.quit();});
+

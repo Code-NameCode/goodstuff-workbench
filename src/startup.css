@@ -1,0 +1,4 @@
+.startup-splash{position:fixed;inset:0;z-index:1000;display:grid;place-items:center;background:#080808;color-scheme:dark;transition:opacity .24s ease}
+.startup-splash img{display:block;width:min(88vw,540px,125dvh);height:auto}
+.startup-splash.leaving{opacity:0;pointer-events:none}
+@media(prefers-reduced-motion:reduce){.startup-splash{display:none}}
