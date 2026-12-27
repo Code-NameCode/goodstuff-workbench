@@ -1,6 +1,7 @@
 import {createAgentStream} from '../server/agent-stream.mjs';
 import {githubConnector} from '../server/github-connector.mjs';
 import {githubAgentTools} from '../server/github-agent-tools.mjs';
+import {androidProviderFetch} from './android-fetch.js';
 
 // Standalone builds use the browser-compatible Pi agent core. The device has no
 // project filesystem, so it only exposes conversation context to the model.
@@ -24,7 +25,7 @@ export async function runPiChat(connection,history,signal,onUpdate,services={}){
  });
  const tools=services.github?githubAgentTools((await import('typebox')).Type,githubConnector(services.github)):[];
  const agent=new Agent({initialState:{model,messages:prior,tools},
-  streamFn:(m,context,options)=>adapter.streamSimple(m,context,{...options,apiKey:connection.key||'local',headers:connection.headers||{}})});
+  streamFn:(m,context,options)=>adapter.streamSimple(m,context,{...options,apiKey:connection.key||'local',headers:connection.headers||{},...(connection.provider==='opencode-go'&&window.GoodstuffNetwork?{fetch:androidProviderFetch}:{})})});
  const output={text:''},stream=createAgentStream(output,'pi');
  const unsubscribe=agent.subscribe(event=>{if(stream.consume(event))onUpdate?.({content:output.text,events:output.events||[],parts:output.parts||[]});});
  const abort=()=>agent.abort();signal?.addEventListener('abort',abort,{once:true});

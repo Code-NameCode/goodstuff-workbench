@@ -23,9 +23,11 @@ import {createProjectPreviews} from './project-preview.mjs';
 import {createProjectContext} from './project-context.mjs';
 import {projectOverview} from './project-overview.mjs';
 import {githubRepository,githubItems} from './github.mjs';
+import {publishRepository,gitCommand,githubGitEnvironment} from './github-publish.mjs';
 import {browseFolders,existingFolder,cloneProject,updateGitOrigin} from './project-sources.mjs';
 import {connectionService} from './connections.mjs';
 import {createWorkspace,digest} from './workspace.mjs';
+import {createMobilePairing} from './mobile-pairing.mjs';
 import {createPair} from './pair.mjs';
 import {pdfPath,pdfPageText,pdfPageImage} from './pdf.mjs';
 import {createTriggers} from './triggers.mjs';
@@ -37,6 +39,8 @@ const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..');
 const data=process.env.WORKBENCH_DATA || path.join(os.homedir(),'.workbench');
 fs.mkdirSync(data,{recursive:true});
 const dbFile=path.join(data,'workspace.json');
+const logosDir=path.join(data,'project-logos');
+const mobilePairing=createMobilePairing(data);
 const connections=connectionService(data,{onChange:()=>broadcast('connections',connections.list())});
 const piProviders=createPiProviders(data);
 const id=()=>randomUUID();
@@ -90,11 +94,45 @@ const agentBrowser=createAgentBrowser({
  }
  broadcast(type,payload);
 });
-function clientState(){const {managedSkills,projectContext,...state}=db;return state;}
+function clientState(){
+ const {managedSkills,projectContext,...state}=db;
+ const archived=new Set(db.projects.filter(project=>project.archivedAt).map(project=>project.id));
+ const visible={...state,projects:db.projects.filter(project=>!archived.has(project.id)),archivedProjects:db.projects.filter(project=>archived.has(project.id)).map(project=>({id:project.id,name:project.name,path:project.path,description:project.description,archivedAt:project.archivedAt,created:project.created,pinned:project.pinned,appearance:project.appearance,githubPublishRepo:project.githubPublishRepo,sessionCount:db.sessions.filter(session=>session.projectId===project.id).length,scheduleCount:db.schedules.filter(schedule=>schedule.projectId===project.id).length,triggerCount:(db.triggers||[]).filter(trigger=>trigger.projectId===project.id).length,recentSessions:db.sessions.filter(session=>session.projectId===project.id).sort((a,b)=>String(b.updated).localeCompare(String(a.updated))).slice(0,6).map(({id,title,status,updated})=>({id,title,status,updated}))}))};
+ for(const key of ['sessions','schedules','triggers','jobs','inbox','references','edits','tabs'])if(Array.isArray(state[key]))visible[key]=state[key].filter(item=>!archived.has(item.projectId));
+ return visible;
+}
 function changed(){save();broadcast('state',clientState());}
 const managedSkills=createManagedSkills(db,changed);
 const availableSkills=(projectPath,includeBuiltin=true)=>skillsFor(projectPath,managedSkills.catalog({builtinSkill:includeBuiltin})).filter(skill=>includeBuiltin||skill.name!=='skills');
 function findProject(pid){const p=db.projects.find(x=>x.id===pid);if(!p)throw Error('Project not found');return p;}
+function activeProject(pid){const project=findProject(pid);if(project.archivedAt)throw Error('Restore this project before starting new work');return project;}
+function projectAppearance(value){
+ if(value===undefined)return undefined;
+ if(value?.type==='default')return {type:'default'};
+ if(value?.type==='color'&&/^#[0-9a-f]{6}$/i.test(value.color||''))return {type:'color',color:value.color};
+ if(value?.type==='image'&&typeof value.dataUrl==='string'){
+  const match=/^data:image\/(png|jpeg|webp|gif);base64,([A-Za-z0-9+/=]+)$/.exec(value.dataUrl);
+  if(!match)throw Error('Choose a PNG, JPEG, WebP, or GIF image');
+  const bytes=Buffer.from(match[2],'base64');
+  if(!bytes.length||bytes.length>500_000)throw Error('Project image must be 500 KB or smaller');
+  const mime=bytes.subarray(0,8).equals(Buffer.from([137,80,78,71,13,10,26,10]))?'image/png':bytes.subarray(0,3).equals(Buffer.from([255,216,255]))?'image/jpeg':bytes.toString('ascii',0,4)==='RIFF'&&bytes.toString('ascii',8,12)==='WEBP'?'image/webp':bytes.toString('ascii',0,4)==='GIF8'?'image/gif':null;
+  if(mime!=='image/'+match[1])throw Error('Project image format does not match its file');
+  return {type:'image',mime,bytes};
+ }
+ throw Error('Choose a valid project color or image');
+}
+function saveProjectAppearance(project,appearance){
+ if(appearance===undefined)return;
+ fs.mkdirSync(logosDir,{recursive:true});
+ const target=path.join(logosDir,project.id);
+ if(appearance.type==='image'){
+  const temp=target+'.tmp';fs.writeFileSync(temp,appearance.bytes);fs.renameSync(temp,target);
+  project.appearance={type:'image',mime:appearance.mime,version:Date.now()};
+ }else{
+  if(fs.existsSync(target))fs.unlinkSync(target);
+  project.appearance=appearance;
+ }
+}
 function safeFile(pid,relative=''){
  const base=fs.realpathSync(findProject(pid).path);
  const target=path.resolve(base,relative);
@@ -312,7 +350,7 @@ function runSession(session,prompt,options={}){
 }
 function createSession(body){
  pruneStandaloneChats();
- const p=body.projectId?findProject(body.projectId):null;if(p?.kind==='self')selfEdit.requireIdle();const prompt=String(body.prompt||'').trim();if(!prompt)throw Error('Enter a prompt');
+ const p=body.projectId?activeProject(body.projectId):null;if(p?.kind==='self')selfEdit.requireIdle();const prompt=String(body.prompt||'').trim();if(!prompt)throw Error('Enter a prompt');
  const refs=body.referenceIds||[],attachments=chatAttachments(body.attachments);
  if(p)workspace.refs(p.id,refs);else if(refs.length)throw Error('Project references require a project');
  const session={id:id(),projectId:p?.id??null,agent:body.agent||'pi',model:validModel(body.model)?body.model:null,effort:validEffort(body.effort),mode:body.mode==='plan'?'plan':'build',title:String(body.title||prompt.split('\n')[0]).slice(0,72),status:'queued',created:now(),updated:now(),referenceIds:body.referenceIds||[],messages:[{role:'user',text:prompt,referenceIds:refs,at:now(),...(attachments.length?{attachments}:{})}]};
@@ -332,7 +370,7 @@ const triggers=createTriggers({db,findProject,safeFile,workspace,connections,cha
 let scheduleTimer;
 function runSchedules(){
  for(const s of db.schedules){
-  if(!s.enabled||!s.nextRun||Date.parse(s.nextRun)>Date.now())continue;
+  if(!s.enabled||!s.nextRun||Date.parse(s.nextRun)>Date.now()||findProject(s.projectId).archivedAt)continue;
   try{triggers.schedule(s);s.lastRun=now();}catch(e){s.error=e.message;}
   s.nextRun=nextRun(s);if(!s.nextRun)s.enabled=false;changed();
  }
@@ -361,6 +399,8 @@ function authorized(req){
  try{originHost=origin?new URL(origin).hostname:null;}catch{return false;}
  if(directLoopback(req))return true;
  if(originHost&&['127.0.0.1','localhost','[::1]'].includes(originHost))return false;
+ const deviceCookie=String(req.headers.cookie||'').split(';').map(x=>x.trim()).find(x=>x.startsWith('wb_device='))?.slice(10);
+ if(deviceCookie&&mobilePairing.identity(deviceCookie)&&(!originHost||originHost===host))return true;
  const cookie=String(req.headers.cookie||'').split(';').map(x=>x.trim()).find(x=>x.startsWith('wb_session='))?.slice(11);
  if(cookie&&webSessions.get(cookie)>Date.now()&&(!originHost||originHost===host))return true;
  const supplied=String(req.headers.authorization||'').replace(/^Bearer /,'')||'';
@@ -393,6 +433,19 @@ export function startServer(port=Number(process.env.WORKBENCH_PORT||4317)){
     return json(res,200,{ok:true});
    }catch{return json(res,400,{error:'Invalid login'});}
   }
+  if(requestUrl.pathname==='/api/mobile/pair/start'&&req.method==='POST'){
+   if(!directLoopback(req,true))return json(res,403,{error:'Pair phones from the desktop app.'});
+   return json(res,200,mobilePairing.start());
+  }
+  if(requestUrl.pathname==='/api/mobile/pair/claim'&&req.method==='POST'){
+   try{
+    const origin=req.headers.origin,host=String(req.headers.host||'').split(':')[0];
+    if(origin&&new URL(origin).hostname!==host)return json(res,403,{error:'Access denied'});
+    const input=await body(req,1000),result=mobilePairing.claim(input.code,input.name);
+    res.setHeader('Set-Cookie','wb_device='+result.cookie+'; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age=31536000');
+    return json(res,200,result.device);
+   }catch(error){return json(res,400,{error:error.message});}
+  }
   if(requestUrl.pathname.startsWith('/api/hooks/')&&req.method==='POST'){
    try{const token=String(req.headers.authorization||'').replace(/^Bearer /,'')||String(req.headers['x-workbench-webhook-token']||'');const payload=await body(req,64000);const result=triggers.webhook(requestUrl.pathname.split('/').at(-1),token,payload,req.headers['idempotency-key']);return json(res,202,{jobId:result.job?.id,duplicate:result.duplicate});}
    catch(e){return json(res,/token|disabled|not found/i.test(e.message)?403:400,{error:e.message});}
@@ -423,6 +476,16 @@ export function startServer(port=Number(process.env.WORKBENCH_PORT||4317)){
   }
   try{
    const b=req.method==='GET'?{}:await body(req);
+   if(route==='/api/mobile/devices'&&req.method==='GET'){
+    if(!directLoopback(req))return json(res,403,{error:'Manage paired phones from the desktop app.'});
+    return json(res,200,{devices:mobilePairing.list()});
+   }
+   if(route==='/api/mobile/revoke'&&req.method==='POST'){
+    if(!directLoopback(req,true))return json(res,403,{error:'Manage paired phones from the desktop app.'});
+    mobilePairing.revoke(b.id);
+    for(const ws of clients)if(ws.mobileDeviceId===b.id)ws.terminate();
+    return json(res,200,{ok:true});
+   }
    if(route==='/api/projects/folders'&&req.method==='GET'){
     if(!directLoopback(req)||req.headers.forwarded||req.headers['x-forwarded-for']||req.headers['x-forwarded-host']||req.headers['x-forwarded-proto'])return json(res,403,{error:'Browse folders on the computer running Goodstuff-Work.'});
     return json(res,200,browseFolders(url.searchParams.get('path')||''));
@@ -443,11 +506,19 @@ export function startServer(port=Number(process.env.WORKBENCH_PORT||4317)){
     if(b.action==='open')return json(res,200,await previews.open(b.projectId,typeof b.path==='string'?b.path:''));
     throw Error('Unknown project preview action');
    }
-   if(route==='/api/state'&&req.method==='GET')return json(res,200,{...clientState(),agents,connections:connections.list()});
+   if(route==='/api/state'&&req.method==='GET')return json(res,200,{...clientState(),agents,connections:connections.list(),version:JSON.parse(fs.readFileSync(path.join(root,'package.json'),'utf8')).version});
    if(route==='/api/projects/overview'&&req.method==='GET'){
     const project=findProject(url.searchParams.get('project'));
     const overview=await projectOverview(project,safeFile);
     return json(res,200,{...overview,context:projectContextFiles.saved(project.id)});
+   }
+   if(route==='/api/projects/logo'&&req.method==='GET'){
+    const project=findProject(url.searchParams.get('id'));
+    if(project.appearance?.type!=='image')throw Error('Project image not found');
+    const file=path.join(logosDir,project.id);
+    if(!fs.existsSync(file))throw Error('Project image not found');
+    res.writeHead(200,{'Content-Type':project.appearance.mime,'Content-Length':fs.statSync(file).size,'Cache-Control':'private, max-age=3600','X-Content-Type-Options':'nosniff','Content-Security-Policy':"default-src 'none'; sandbox"});
+    return fs.createReadStream(file).pipe(res);
    }
    if(route==='/api/projects/context'&&req.method==='POST'){
     if(b.action==='rules')return json(res,200,projectContextFiles.setRules(b.projectId,b.rules,b.base));
@@ -526,7 +597,7 @@ export function startServer(port=Number(process.env.WORKBENCH_PORT||4317)){
    }
    if(route==='/api/references'&&req.method==='POST')return json(res,201,workspace.reference(b));
    if(route==='/api/references'&&req.method==='GET'){const pid=url.searchParams.get('project');findProject(pid);return json(res,200,db.references.filter(r=>r.projectId===pid));}
-   if(route==='/api/inbox/action'&&req.method==='POST'){if(b.action==='read-updates')return json(res,200,workspace.readUpdates(b.ids));const item=db.inbox.find(i=>i.id===b.id);if(item?.kind==='self-update'){if(b.action==='reject'&&db.selfEdit.candidate?.cardId===item.id)return json(res,200,selfEdit.reject(db.selfEdit.candidate.id));throw Error('Use Self edit to review and activate the interface.');}return json(res,200,workspace.decide(b.id,b.action,b.note));}
+   if(route==='/api/inbox/action'&&req.method==='POST'){if(b.action==='read-updates')return json(res,200,workspace.readUpdates(b.ids));if(b.action==='see-reviews')return json(res,200,workspace.markReviewsSeen(b.ids));const item=db.inbox.find(i=>i.id===b.id);if(item?.kind==='self-update'){if(b.action==='reject'&&db.selfEdit.candidate?.cardId===item.id)return json(res,200,selfEdit.reject(db.selfEdit.candidate.id));throw Error('Use Self edit to review and activate the interface.');}return json(res,200,workspace.decide(b.id,b.action,b.note));}
    if(route==='/api/inbox/scan'&&req.method==='POST')return json(res,200,workspace.scanReviews(b.projectId));
    if(route==='/api/artifacts'&&req.method==='GET')return json(res,200,workspace.artifacts(url.searchParams.get('project')));
    if(['/api/artifacts/open','/api/files/reveal'].includes(route)&&req.method==='POST'){
@@ -555,7 +626,7 @@ export function startServer(port=Number(process.env.WORKBENCH_PORT||4317)){
    if(route==='/api/diff/hunks'&&req.method==='GET')return json(res,200,workspace.diffHunks(url.searchParams.get('project'),url.searchParams.get('path')));
    if(route==='/api/search'&&req.method==='GET'){
     const q=(url.searchParams.get('q')||'').toLowerCase().slice(0,200),results=[];
-    const projects=[...db.projects].sort((a,b)=>Number(b.id===url.searchParams.get('project'))-Number(a.id===url.searchParams.get('project')));
+    const projects=db.projects.filter(project=>!project.archivedAt).sort((a,b)=>Number(b.id===url.searchParams.get('project'))-Number(a.id===url.searchParams.get('project')));
     const shared=managedSkills.catalog();
     const matchesSkill=skill=>(skill.name+' '+skill.description).toLowerCase().includes(q.replace(/^\//,''));
     for(const skill of shared)if(matchesSkill(skill))results.push({kind:'skill',projectId:null,name:skill.name,detail:skill.description});
@@ -568,7 +639,7 @@ export function startServer(port=Number(process.env.WORKBENCH_PORT||4317)){
    }
    if(route==='/api/composer/context'&&req.method==='GET'){
     const pid=url.searchParams.get('project');
-    const p=pid?findProject(pid):null;
+    const p=pid?activeProject(pid):null;
     return json(res,200,{skills:availableSkills(p?.path,url.searchParams.get('automation')!=='1').map(({name,description,scope})=>({name,description,scope})),files:p?projectFiles(p.path,url.searchParams.get('q')||''):[],references:p?db.references.filter(r=>r.projectId===p.id).map(({id,title,kind,locator})=>({id,title,kind,locator})):[]});
    }
    if(route==='/api/composer/models'&&req.method==='GET'){
@@ -593,14 +664,14 @@ export function startServer(port=Number(process.env.WORKBENCH_PORT||4317)){
    }
    if(route==='/api/github/push'&&req.method==='POST'){
     const project=findProject(b.projectId);
-    const repository=project.githubPublishRepo;
-    if(!repository||repository!==b.repository)throw Error('Set or confirm the publish repository in Edit project');
-    const git=args=>new Promise((resolve,reject)=>{
-     execFile('git',args,{cwd:project.path,timeout:60000,windowsHide:true,env:{...process.env,GIT_TERMINAL_PROMPT:'0'}},(error,stdout)=> error?reject(Error('Git push failed. Check your current branch, Git credentials, and repository permissions.')):resolve(stdout.trim()));
-    });
+    const git=args=>gitCommand(project.path,args);
+    let origin='';try{origin=await git(['remote','get-url','origin']);}catch{}
+    const repository=publishRepository(project,origin);
+    if(!repository||githubRepository(b.repository).toLowerCase()!==repository.toLowerCase())throw Error('Confirm the GitHub destination in the project overview before pushing.');
     const branch=await git(['symbolic-ref','--quiet','HEAD']);
     if(!branch.startsWith('refs/heads/'))throw Error('Check out a local branch before pushing');
-    await git(['push','https://github.com/'+githubRepository(repository)+'.git',branch+':'+branch]);
+    const credential=connections.githubPublishCredential();
+    await gitCommand(project.path,['push','https://github.com/'+githubRepository(repository)+'.git',branch+':'+branch],githubGitEnvironment(credential?.token));
     return json(res,200,{branch:branch.slice(11)});
    }
    if(route==='/api/github/items'&&req.method==='GET'){
@@ -609,11 +680,28 @@ export function startServer(port=Number(process.env.WORKBENCH_PORT||4317)){
     if(!project.githubRepositories?.includes(repository))throw Error('Add this repository to the project first');
     return json(res,200,await githubItems(repository));
    }
+   if(route==='/api/projects/pin'&&req.method==='POST'){
+    const project=findProject(b.id);
+    if(typeof b.pinned!=='boolean')throw Error('Pinned must be a boolean');
+    project.pinned=b.pinned;changed();return json(res,200,project);
+   }
+   if(route==='/api/projects/archive'&&req.method==='POST'){
+    const project=findProject(b.id);
+    if(project.kind==='self')throw Error('Self edit cannot be archived');
+    if(b.action==='archive'){
+     if(!project.archivedAt){project.archivedAt=now();triggers.projectArchiveChanged(project.id);changed();}
+    }else if(b.action==='restore'){
+     if(project.archivedAt){project.archivedAt=null;for(const schedule of db.schedules.filter(item=>item.projectId===project.id&&item.enabled))schedule.nextRun=nextRun(schedule,new Date());triggers.projectArchiveChanged(project.id,true);changed();}
+    }else throw Error('Unknown archive action');
+    return json(res,200,{ok:true,project});
+   }
    if(route==='/api/projects'&&req.method==='PATCH'){
     const project=findProject(b.id),name=String(b.name||'').trim();
     if(!name)throw Error('Project name required');
+    const appearance=projectAppearance(b.appearance);
     const githubPublishRepo=b.githubRepository?githubRepository(b.githubRepository):null;
     Object.assign(project,{name,description:String(b.description||''),githubPublishRepo});
+    saveProjectAppearance(project,appearance);
     if(githubPublishRepo&&!project.githubRepositories?.includes(githubPublishRepo))project.githubRepositories=[...(project.githubRepositories||[]),githubPublishRepo];
     changed();return json(res,200,project);
    }
@@ -621,6 +709,7 @@ export function startServer(port=Number(process.env.WORKBENCH_PORT||4317)){
     const project=findProject(b.id);
     if([...db.sessions,...db.jobs].some(item=>item.projectId===project.id&&runs.has(item.id)))throw Error('Stop active runs before removing the project');
     if(project.kind==='self')selfEdit.detach(project.id);
+    const logo=path.join(logosDir,project.id);if(fs.existsSync(logo))fs.unlinkSync(logo);
     previews.disposeProject(project.id);
     projectContextFiles.removeProject(project.id);
     for(const [key,terminal] of terminals)if(terminal.projectId===project.id){terminal.proc.kill();terminals.delete(key);}
@@ -636,6 +725,7 @@ export function startServer(port=Number(process.env.WORKBENCH_PORT||4317)){
    }
    if(route==='/api/projects'&&req.method==='POST'){
     const name=String(b.name||'').trim();if(!name)throw Error('Project name required');
+    const appearance=projectAppearance(b.appearance);
     const githubPublishRepo=b.githubRepository?githubRepository(b.githubRepository):null;
     let dir;
     if(b.source==='github'){
@@ -646,7 +736,7 @@ export function startServer(port=Number(process.env.WORKBENCH_PORT||4317)){
     }
     else if(b.path){dir=existingFolder(b.path);}
     else{dir=path.join(data,'projects',name.replace(/[^a-zA-Z0-9 _-]/g,'_')+'-'+id().slice(0,6));fs.mkdirSync(dir,{recursive:true});}
-    const p={id:id(),name,path:dir,description:String(b.description||''),created:now(),githubPublishRepo,githubRepositories:githubPublishRepo?[githubPublishRepo]:[]};db.projects.unshift(p);changed();return json(res,201,p);
+    const p={id:id(),name,path:dir,description:String(b.description||''),created:now(),githubPublishRepo,githubRepositories:githubPublishRepo?[githubPublishRepo]:[]};saveProjectAppearance(p,appearance);db.projects.unshift(p);changed();return json(res,201,p);
    }
    if(route==='/api/sessions'&&req.method==='POST')return json(res,201,createSession(b));
    if(route==='/api/session/action'&&req.method==='POST'){
@@ -664,7 +754,7 @@ export function startServer(port=Number(process.env.WORKBENCH_PORT||4317)){
       await p.replyPermission(String(b.permissionId||''),b.decision);return json(res,200,{ok:true});
      }
      if(b.action==='stop'){const p=runs.get(s.id);if(p){s.cancelled=true;p.kill();}return json(res,200,{ok:true});}
-    if(b.action==='send'){pruneStandaloneChats();if(s.projectId&&findProject(s.projectId).kind==='self')selfEdit.requireIdle();if(runs.has(s.id))throw Error('Session is already running');const t=String(b.prompt||'').trim();if(!t)throw Error('Message required');s.cancelled=false;if(b.mode)s.mode=b.mode==='plan'?'plan':'build';if(b.model!==undefined)s.model=validModel(b.model)?b.model:null;if(b.effort!==undefined)s.effort=validEffort(b.effort);const attachments=chatAttachments(b.attachments),refs=b.referenceIds||[];if(s.projectId)workspace.refs(s.projectId,refs);else if(refs.length)throw Error('Project references require a project');const files=chatFiles.saveUploads(s,b.uploads,now());s.referenceIds=refs;s.messages.push({role:'user',text:t,referenceIds:refs,at:now(),...(attachments.length?{attachments}:{}),...(files.length?{files}:{})});runSession(s,t,{referenceIds:refs,attachments,files});return json(res,200,s);}
+    if(b.action==='send'){pruneStandaloneChats();if(s.projectId&&activeProject(s.projectId).kind==='self')selfEdit.requireIdle();if(runs.has(s.id))throw Error('Session is already running');const t=String(b.prompt||'').trim();if(!t)throw Error('Message required');s.cancelled=false;if(b.mode)s.mode=b.mode==='plan'?'plan':'build';if(b.model!==undefined)s.model=validModel(b.model)?b.model:null;if(b.effort!==undefined)s.effort=validEffort(b.effort);const attachments=chatAttachments(b.attachments),refs=b.referenceIds||[];if(s.projectId)workspace.refs(s.projectId,refs);else if(refs.length)throw Error('Project references require a project');const files=chatFiles.saveUploads(s,b.uploads,now());s.referenceIds=refs;s.messages.push({role:'user',text:t,referenceIds:refs,at:now(),...(attachments.length?{attachments}:{}),...(files.length?{files}:{})});runSession(s,t,{referenceIds:refs,attachments,files});return json(res,200,s);}
    }
    if(route==='/api/session/file'&&req.method==='GET'){
     const session=db.sessions.find(item=>item.id===url.searchParams.get('session'));
@@ -722,11 +812,12 @@ export function startServer(port=Number(process.env.WORKBENCH_PORT||4317)){
     return json(res,200,{original:original.status===0?original.stdout:'',modified});
    }
    if(route==='/api/schedules'&&req.method==='POST'){
-    if(findProject(b.projectId).kind==='self')throw Error('Interface editing requires an interactive session.');if(!String(b.prompt||'').trim())throw Error('Task prompt required');
+    if(activeProject(b.projectId).kind==='self')throw Error('Interface editing requires an interactive session.');if(!String(b.prompt||'').trim())throw Error('Task prompt required');
     const s={id:id(),name:String(b.name||'Scheduled task'),projectId:b.projectId,agent:b.agent||'codex',prompt:String(b.prompt),frequency:b.frequency||'daily',nextRun:new Date(b.nextRun||Date.now()+60000).toISOString(),enabled:true};db.schedules.unshift(s);changed();return json(res,201,s);
    }
    if(route==='/api/schedules/action'&&req.method==='POST'){
     const s=db.schedules.find(x=>x.id===b.id);if(!s)throw Error('Schedule not found');
+    if(b.action==='run')activeProject(s.projectId);
     if(b.action==='delete')db.schedules=db.schedules.filter(x=>x.id!==s.id);
     if(b.action==='toggle'){s.enabled=!s.enabled;if(s.enabled&&(!s.nextRun||Date.parse(s.nextRun)<Date.now()))s.nextRun=now();}
     if(b.action==='run')triggers.manual(s);changed();return json(res,200,{ok:true});
@@ -737,7 +828,9 @@ export function startServer(port=Number(process.env.WORKBENCH_PORT||4317)){
  });
  const wss=new WebSocketServer({noServer:true});
  server.on('upgrade',(req,socket,head)=>{if(!authorized(req)||new URL(req.url,'http://localhost').pathname!=='/ws'){socket.destroy();return;}wss.handleUpgrade(req,socket,head,ws=>wss.emit('connection',ws,req));});
- wss.on('connection',ws=>{
+ wss.on('connection',(ws,req)=>{
+  const deviceCookie=String(req.headers.cookie||'').split(';').map(x=>x.trim()).find(x=>x.startsWith('wb_device='))?.slice(10);
+  ws.mobileDeviceId=mobilePairing.identity(deviceCookie);
   clients.add(ws);
   ws.on('message',raw=>{
    try{
@@ -745,7 +838,7 @@ export function startServer(port=Number(process.env.WORKBENCH_PORT||4317)){
     if(m.type==='terminal.open'){
      let t=terminals.get(m.id);
      if(!t){
-      const p=findProject(m.projectId);const shell=process.platform==='win32'?'powershell.exe':process.env.SHELL||'/bin/bash';
+      const p=activeProject(m.projectId);const shell=process.platform==='win32'?'powershell.exe':process.env.SHELL||'/bin/bash';
       const proc=pty.spawn(shell,[],{name:'xterm-256color',cols:100,rows:30,cwd:p.path,env:process.env});
       t={proc,buffer:'',projectId:m.projectId};terminals.set(m.id,t);
       proc.onData(text=>{t.buffer=(t.buffer+text).slice(-100000);broadcast('terminal.data',{id:m.id,text});});

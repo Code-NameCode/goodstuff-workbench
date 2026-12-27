@@ -4,7 +4,7 @@ import {promisify} from 'node:util';
 const execute = promisify(execFile);
 
 export function githubRepository(value) {
- const name = String(value || '').trim().replace(/^https:\/\/github\.com\//i, '').replace(/\/$/, '').replace(/\.git$/i, '');
+ const name = String(value || '').trim().replace(/^(?:https?:\/\/github\.com\/|ssh:\/\/git@github\.com\/|git@github\.com:)/i, '').replace(/\/$/, '').replace(/\.git$/i, '');
  if (!/^[a-z0-9][a-z0-9-]{0,38}\/[a-z0-9_.-]{1,100}$/i.test(name) || /\/\.{1,2}$/.test(name)) {
   throw Error('Enter a GitHub repository as owner/repo or a github.com repository URL');
  }

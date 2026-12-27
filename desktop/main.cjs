@@ -1,10 +1,37 @@
-const {spawn}=require('node:child_process');
+const {spawn,execFile}=require('node:child_process');
 const {writeFile}=require('node:fs/promises');
 const fs=require('node:fs');
 const electron = require('electron');
-const {app,ipcMain,WebContentsView,BrowserWindow,shell,safeStorage,Menu,dialog} = electron;
+const {app,ipcMain,WebContentsView,BrowserWindow,shell,safeStorage,Menu,dialog,Tray,clipboard} = electron;
 const path=require('node:path');
-let win,server,desktopOrigin;
+let win,server,desktopOrigin,tray,quitting=false,mobileUrl='',mobileError='';
+const tailscalePath=process.platform==='win32'?'C:\\Program Files\\Tailscale\\tailscale.exe':'tailscale';
+function tailscale(args){return new Promise((resolve,reject)=>execFile(tailscalePath,args,{windowsHide:true,timeout:15000},(error,stdout)=>error?reject(error):resolve(stdout)));}
+function updateTray(){
+ if(!tray)return;
+ tray.setContextMenu(Menu.buildFromTemplate([
+  {label:'Open Goodstuff-Work',click:()=>{win?.show();win?.focus();}},
+  {label:'Pair a phone',click:()=>{win?.show();win?.focus();win?.webContents.send('mobile:pair');}},
+  {label:mobileUrl?'Copy desktop URL':'Mobile connection unavailable',enabled:!!mobileUrl,click:()=>clipboard.writeText(mobileUrl)},
+  {label:'Retry Tailscale connection',click:()=>void startMobileServe()},
+  ...(mobileError?[{label:'Tailscale: '+mobileError.slice(0,70),enabled:false}]:[]),
+  {type:'separator'},
+  {label:'Quit Goodstuff-Work',click:()=>{quitting=true;app.quit();}}
+ ]));
+}
+async function startMobileServe(){
+ try{
+  const status=JSON.parse(await tailscale(['status','--json']));
+  if(status.BackendState!=='Running'||!status.Self?.DNSName)throw Error('Connect Tailscale on this computer first.');
+  const host=status.Self.DNSName.replace(/\.$/,'');
+  const target='http://127.0.0.1:'+server.address().port;
+  let current={};try{current=JSON.parse(await tailscale(['serve','status','--json']));}catch{}
+  if(current.Web?.[host+':8443']?.Handlers?.['/']?.Proxy!==target)
+   await tailscale(['serve','--bg','--https=8443','--yes',target]);
+  mobileUrl='https://'+host+':8443/';mobileError='';
+ }catch(error){mobileUrl='';mobileError=error.message||'Connection failed';}
+ updateTray();
+}
 const views=new Map();
 const viewportSignatures=new WeakMap();
 const deviceSizes={desktop:{width:1280,height:800},tablet:{width:768,height:1024},mobile:{width:390,height:844}};
@@ -124,15 +151,19 @@ async function create(){
  };
  if(app.isPackaged){process.env.WORKBENCH_HOST='127.0.0.1';delete process.env.WORKBENCH_TOKEN;}
  const {startServer,recoverInterface}=await import('../server/index.mjs');
- server=startServer(app.isPackaged?0:undefined);
+ server=startServer(app.isPackaged?4318:undefined);
  await new Promise((resolve,reject)=>{if(server.listening)return resolve();server.once('listening',resolve);server.once('error',reject);});
  desktopOrigin='http://127.0.0.1:'+server.address().port;
+ tray=new Tray(path.join(__dirname,'..','dist','icon-32.png'));
+ tray.setToolTip('Goodstuff-Work');tray.on('double-click',()=>{win?.show();win?.focus();});updateTray();
+ if(app.isPackaged)void startMobileServe();
  if(app.isPackaged){process.env.WORKBENCH_API_URL=desktopOrigin;}
  win=new electron.BrowserWindow({width:1500,height:950,minWidth:680,minHeight:480,backgroundColor:'#080808',icon:path.join(__dirname,'..','dist','icon-512.png'),...(process.platform==='win32'?{titleBarStyle:'hidden',titleBarOverlay:{color:'#080808',symbolColor:'#f0f0f0',height:32}}:{}),webPreferences:{preload:path.join(__dirname,'preload.cjs'),contextIsolation:true,nodeIntegration:false,sandbox:true}});
  const recovery=async bundled=>{try{const answer=await dialog.showMessageBox(win,{type:'question',buttons:['Cancel','Restore'],defaultId:0,cancelId:0,message:bundled?'Restore the original Workbench interface?':'Restore the previous Workbench interface?',detail:'Projects, sessions and your editable draft will be retained.'});if(answer.response!==1)return;hide();recoverInterface({bundled});win.webContents.reloadIgnoringCache();}catch(e){dialog.showErrorBox('Recovery failed',e.message);}};
  const menu=Menu.getApplicationMenu();
  Menu.setApplicationMenu(Menu.buildFromTemplate([{label:'Workbench',submenu:[{label:'Restore previous interface',click:()=>recovery(false)},{label:'Restore original interface',accelerator:'CmdOrCtrl+Alt+R',click:()=>recovery(true)},{type:'separator'},{role:'quit'}]},...((menu?.items||[]).filter(i=>i.role!=='appMenu').map(i=>({label:i.label,submenu:i.submenu})))]));
  win.on('hide',hide);
+ win.on('close',event=>{if(!quitting){event.preventDefault();win.hide();}});
  win.webContents.on('did-start-navigation',(_e,_url,_inPlace,isMainFrame)=>{if(isMainFrame)hide();});
  win.webContents.setWindowOpenHandler(({url})=>{if(validUrl(url))shell.openExternal(url);return {action:'deny'};});
  win.webContents.on('will-navigate',(e,url)=>{if(!url.startsWith(desktopOrigin+'/'))e.preventDefault();});
@@ -159,6 +190,7 @@ async function create(){
   win.setTitleBarOverlay({color:background,symbolColor:text,height:32});
  });
  ipcMain.on('external:open',(e,url)=>{if(trusted(e)&&validUrl(url))shell.openExternal(url);});
+ ipcMain.handle('mobile:url',event=>{if(!trusted(event))throw Error('Access denied');return mobileUrl;});
  ipcMain.handle('project:choose-folder',async(event,initial)=>{
   if(!trusted(event))throw Error('Access denied');
   const result=await dialog.showOpenDialog(win,{properties:['openDirectory','createDirectory'],...(typeof initial==='string'&&initial?{defaultPath:initial}:{})});
@@ -189,6 +221,9 @@ async function create(){
  await win.loadURL(desktopOrigin+'/');
  win.on('closed',()=>{for(const v of views.values())v.webContents.close();views.clear();win=null;active=null;});
 }
-app.whenReady().then(create).catch(e=>{console.error(e);app.quit();});
-app.on('window-all-closed',()=>{server?.close();app.quit();});
+if(app.requestSingleInstanceLock()){
+ app.on('second-instance',()=>{win?.show();win?.focus();});
+ app.whenReady().then(create).catch(e=>{console.error(e);app.quit();});
+}else app.quit();
+app.on('before-quit',()=>{quitting=true;server?.close();});
 

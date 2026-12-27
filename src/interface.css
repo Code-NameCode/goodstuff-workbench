@@ -21,6 +21,20 @@
 .sidebar .side-session{padding-inline:22px 4px}
 .sidebar .side-session svg{width:12px;height:12px}
 .sidebar .project-row.current{color:var(--accent)}
+.project-sidebar-row{display:flex;align-items:center;min-width:0}
+.project-sidebar-row .project-row{flex:1;min-width:0}
+.project-pin{display:grid;place-items:center;flex:none;width:25px;height:25px;color:var(--muted);border-radius:5px;opacity:0}
+.project-sidebar-row:hover .project-pin,.project-sidebar-row:focus-within .project-pin,.project-pin.is-pinned{opacity:1}
+.project-pin.is-pinned{color:var(--accent)}
+.project-pin:hover{background:var(--raised)}
+.daily-automation-ideas{margin:22px 0 28px}
+.automation-ideas-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(210px,100%),1fr));gap:10px;margin-top:12px}
+.automation-idea{display:flex;flex-direction:column;align-items:flex-start;gap:8px;padding:14px;background:var(--panel);border:1px solid var(--line);border-radius:10px}
+.automation-idea-title{display:flex;align-items:center;gap:7px}
+.automation-idea-title svg{color:var(--accent);flex:none}
+.automation-idea p,.automation-idea small{color:var(--muted);font-size:calc(12px * var(--font-scale,1));line-height:1.5}
+.automation-idea .secondary{margin-top:auto}
+@media(pointer:coarse){.project-pin{opacity:1;width:40px;height:40px}}
 .sidebar .profile-row .avatar,.top-avatar .avatar{background:var(--selected);border-color:var(--line);color:var(--accent)}
 .sidebar .profile-row{padding-block:4px}
 .workspace-tools{position:relative}
@@ -57,7 +71,8 @@
 .session-intro h1{font-size:clamp(21px,3vw,29px);font-weight:600;letter-spacing:-.035em}
 .messages{padding:20px 1px 12px;scrollbar-width:thin}
 .message{margin:0 0 17px;font-size:calc(13px * var(--font-scale, 1));line-height:1.6}
-.message.user{width:fit-content;max-width:85%;margin-left:auto;padding:7px 11px;border:0;background:var(--selected)}
+.message.user{width:fit-content;max-width:85%;margin-left:auto;border:0}
+.user-message-bubble{padding:7px 11px;border-radius:10px;background:var(--selected);overflow-wrap:anywhere}
 .message.user>small{display:none}
 .message.assistant>small{color:var(--accent)}
 .message-markdown{white-space:normal}
@@ -120,6 +135,8 @@
 }
 .sidebar-section-toggle{display:flex;align-items:center;gap:4px;flex:1;padding:3px 2px;text-align:left;border-radius:4px;color:var(--muted)}
 .sidebar .recent-chat .side-session{padding-left:9px}
+.project-logo{display:inline-block;flex:none;object-fit:cover;border-radius:4px}
+.recent-age{flex:none;color:var(--muted);font-size:10px;white-space:nowrap}
 .composer-project-row{display:flex;padding:1px 3px 8px}
 .composer-project-picker{position:relative;max-width:100%}
 .project-picker-trigger{display:flex;align-items:center;gap:7px;max-width:min(320px,100%);min-height:31px;padding:3px 8px 3px 4px;border:1px solid var(--line);border-radius:8px;background:var(--raised);color:var(--text);font-size:calc(12px * var(--font-scale, 1));font-weight:550}
@@ -141,6 +158,13 @@
 .project-picker-list small,.project-picker-list p{color:var(--muted);font-size:calc(11px * var(--font-scale, 1))}
 .project-picker-list p{padding:8px}
 .project-picker-create{border-top:1px solid var(--line);border-radius:0;padding:10px 13px;font-size:calc(12px * var(--font-scale, 1))}
+.mobile-pairing{display:grid;gap:14px;max-height:75dvh;overflow:auto;min-width:min(320px,75vw)}
+.mobile-pairing>button{justify-self:start}
+.pair-code{display:grid;justify-items:center;gap:8px;padding:12px;background:#fff;border-radius:10px;color:#111}
+.pair-code img{display:block;max-width:100%;height:auto}
+.paired-device{display:flex;align-items:center;gap:12px;padding:9px;border:1px solid var(--line);border-radius:8px}
+.paired-device span{flex:1;min-width:0;overflow-wrap:anywhere}
+.paired-device small{display:block;color:var(--muted)}
 .self-steps{margin:0 0 12px;line-height:1.5}
 .self-source{margin:12px 0;padding:10px 12px;border:1px solid var(--line);border-radius:8px;color:var(--soft-text)}
 .self-source summary{cursor:pointer}

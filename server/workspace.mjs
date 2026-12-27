@@ -3,7 +3,7 @@ import path from 'node:path';
 import {createHash,randomUUID} from 'node:crypto';
 import {spawnSync} from 'node:child_process';
 import {projectFiles} from './composer.mjs';
-import {isInboxUpdate} from './inbox-types.mjs';
+import {isInboxUpdate,needsInboxReview} from './inbox-types.mjs';
 
 export const digest=value=>createHash('sha256').update(value).digest('hex');
 const now=()=>new Date().toISOString();
@@ -60,7 +60,15 @@ export function createWorkspace({db,findProject,safeFile,changed,broadcast}){
   if(!['approve','reject','reopen','read'].includes(action))throw Error('Invalid review action');
   if(action==='read'&&!isInboxUpdate(item))throw Error('Only updates can be marked read');
   if(isInboxUpdate(item)&&['approve','reject'].includes(action))throw Error('Updates can be marked read');
-  item.status=action==='read'?'read':action==='approve'?'approved':action==='reject'?'rejected':isInboxUpdate(item)?'unread':'pending';item.decision=clip(note,2000);item.updated=now();changed();broadcast('review.updated',{id,projectId:item.projectId});return item;
+  item.status=action==='read'?'read':action==='approve'?'approved':action==='reject'?'rejected':isInboxUpdate(item)?'unread':'pending';if(action==='reopen')item.seenAt=null;item.decision=clip(note,2000);item.updated=now();changed();broadcast('review.updated',{id,projectId:item.projectId});return item;
+ }
+ function markReviewsSeen(ids){
+  if(!Array.isArray(ids)||ids.length>100)throw Error('Select up to 100 review requests');
+  const items=[...new Set(ids)].map(id=>db.inbox.find(item=>item.id===id));
+  if(items.some(item=>!item||!needsInboxReview(item)))throw Error('Only pending review requests can be marked seen');
+  for(const item of items)item.seenAt=now();
+  if(items.length){changed();broadcast('review.updated',{});}
+  return items;
  }
  function readUpdates(ids){
   if(!Array.isArray(ids)||ids.length>100)throw Error('Select up to 100 updates');
@@ -129,5 +137,5 @@ export function createWorkspace({db,findProject,safeFile,changed,broadcast}){
   }
   return db.inbox.filter(i=>i.projectId===pid);
  }
- return {reference,refs,card,decide,readUpdates,artifacts,artifactFile,snapshot,collect,recordFile,scanReviews,diffHunks};
+ return {reference,refs,card,decide,readUpdates,markReviewsSeen,artifacts,artifactFile,snapshot,collect,recordFile,scanReviews,diffHunks};
 }

@@ -33,14 +33,22 @@ try{
  await page.getByRole('button',{name:'Use all models'}).click();
  await page.getByLabel('API key').fill('fixture-key');
  await page.getByRole('button',{name:'Save connection'}).click();
- await page.getByRole('button',{name:'Back to chat'}).click();
+ await page.getByRole('button',{name:'Open menu'}).click();
+ await page.getByRole('navigation',{name:'Workbench menu'}).getByRole('button',{name:'Chat',exact:true}).click();
  await page.getByLabel('Active provider').selectOption({label:'OpenCode Go · go-model-two'});
+ await page.getByRole('button',{name:'Favorite current model'}).click();
+ assert.equal(await page.getByRole('button',{name:'Favorites',exact:true}).getAttribute('aria-pressed'),'true');
+ assert.equal(await page.getByLabel('Active provider').locator('option').count(),1);
+ await page.getByRole('button',{name:'All models',exact:true}).click();
+ assert.equal(await page.getByLabel('Active provider').locator('option').count(),2);
  await page.reload();
  await page.getByRole('button',{name:'Unlock connections'}).click();
  await page.getByLabel('Passphrase').fill('fixture-passphrase-123');
  await page.getByRole('button',{name:'Unlock connections'}).click();
  await page.getByText('2 model(s) · API key').waitFor();
- await page.getByRole('button',{name:'Back to chat'}).click();
+ await page.getByRole('button',{name:'Open menu'}).click();
+ await page.getByRole('navigation',{name:'Workbench menu'}).getByRole('button',{name:'Chat',exact:true}).click();
+ await page.getByRole('button',{name:'All models',exact:true}).click();
  assert.equal(await page.getByLabel('Active provider').locator('option').count(),2);
  console.log('Standalone mobile OpenCode Go automatic discovery passed.');
 }finally{await browser?.close();server.closeAllConnections();await new Promise(resolve=>server.close(resolve));}

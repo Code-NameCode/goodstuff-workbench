@@ -3,6 +3,8 @@ contextBridge.exposeInMainWorld('workbenchDesktop',{
  ...(process.platform==='win32'?{speakText:text=>ipcRenderer.invoke('speech:read',text),stopSpeaking:()=>ipcRenderer.send('speech:stop')}:{}),
  saveMarkdown:(name,text)=>ipcRenderer.invoke('message:save-markdown',name,text),
  customTitleBar: process.platform==='win32',
+ mobileUrl:()=>ipcRenderer.invoke('mobile:url'),
+ onPairPhone:fn=>{const cb=()=>fn();ipcRenderer.on('mobile:pair',cb);return()=>ipcRenderer.removeListener('mobile:pair',cb)},
  setTheme:(background,text)=>ipcRenderer.send('theme:colors',background,text),
  readThemeSettings:()=>{const result=ipcRenderer.sendSync('themes:read');if(result.error)throw Error(result.error);return result.value;},
  writeThemeSettings:value=>{const result=ipcRenderer.sendSync('themes:write',value);if(result.error)throw Error(result.error);},

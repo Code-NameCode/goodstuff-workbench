@@ -120,6 +120,7 @@ export function connectionService(data,{onChange=()=>{}}={}){
  }
  return {
   ...reads,gmailRecent,gmailThread,
+  githubPublishCredential(){const token=tokens.get('github');return token?{token:token.access_token,account:token.account}:null;},
   async browse(id,query,cursor){return id==='github'?github().browse(query,cursor):reads.browse(id,query,cursor);},
   async githubFile(repo,filePath,signal){return github().file(repo,filePath,signal);},
   async connectToken(id,token){
@@ -130,7 +131,7 @@ export function connectionService(data,{onChange=()=>{}}={}){
   },
   async gmailMessages(query='',limit=20){const j=await gmail('messages',{q:String(query).slice(0,500),maxResults:String(Math.min(100,Math.max(1,limit)))});return j.messages||[];},
   async gmailMessage(id){return message(await gmail('messages/'+safeId(id),{format:'full'}));},
-  list(){return Object.keys(providers).map(id=>{const p=config(id);return {id,name:p.name,configured:(id==='github'||!!p.client&&(id!=='canva'||!!p.secret))&&persistent,connected:tokens.has(id),secureStorage:persistent,clientId:p.client||'',hasSecret:!!p.secret,redirectUri:id==='github'?'':redirect(id),scope:p.scope};});},
+  list(){return Object.keys(providers).map(id=>{const p=config(id);return {id,name:p.name,configured:(id==='github'||!!p.client&&(id!=='canva'||!!p.secret))&&persistent,connected:tokens.has(id),account:id==='github'?tokens.get(id)?.account||'':'',secureStorage:persistent,clientId:p.client||'',hasSecret:!!p.secret,redirectUri:id==='github'?'':redirect(id),scope:p.scope};});},
   configure(id,{clientId,clientSecret,clearSecret=false}){
    const p=config(id);
    if(!persistent)throw Error('Secure storage is required.');

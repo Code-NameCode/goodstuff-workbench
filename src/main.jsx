@@ -23,6 +23,10 @@ import FileOpenActions from './FileOpenActions.jsx';
 import ProjectPreviewActions from './ProjectPreviewActions.jsx';
 import ProjectOverview from './ProjectOverview.jsx';
 import ProjectForm from './ProjectForm.jsx';
+import ProjectIcon from './ProjectIcon.jsx';
+import ArchivedProjects from './ArchivedProjects.jsx';
+import {InfoPanel,HelpPanel} from './InfoHelp.jsx';
+import {sessionAge as time,byActivity} from './session-time.mjs';
 import ComposerProjectSelector from './ComposerProjectSelector.jsx';
 import {attachmentTypes,readUploads} from './uploads.js';
 import {ProviderSettings} from './ProviderSettings.jsx';
@@ -35,19 +39,20 @@ import DeviceViewport,{ViewportSelector} from './DeviceViewport.jsx';
 import {useLiveDocument} from './useLiveDocument.jsx';
 import TriggerPanel,{TriggerForm,WebhookSecret} from './TriggerPanel.jsx';
 import InboxView from './Inbox.jsx';
+import DailyAutomationIdeas from './DailyAutomationIdeas.jsx';
 import {inboxCounts} from '../server/inbox-types.mjs';
 import SelfEditPanel from './SelfEditPanel.jsx';
 import EmailPanel from './EmailPanel.jsx';
 import CommandPalette from './CommandPalette.jsx';
+import MobilePairing from './MobilePairing.jsx';
 import {ReferenceContext,ReferenceChip,ReferenceButton,ReferenceMenu,useReferences,selectionDraft,dragReference,REF_MIME} from './ReferenceContext.jsx';
 import {finishStartup} from './startup.js';
 const Editor=lazy(()=>import('./Editor.jsx').then(m=>({default:m.Editor})));
 const DiffEditor=lazy(()=>import('./Editor.jsx').then(m=>({default:m.DiffEditor})));
 const uid=()=>crypto.randomUUID();
 const getStored=(key,fallback)=>{try{return JSON.parse(localStorage.getItem(key))??fallback;}catch{return fallback;}};
-const time=t=>{if(!t)return '—';const m=Math.floor((Date.now()-Date.parse(t))/60000);return m<1?'Just now':m<60?m+'m ago':m<1440?Math.floor(m/60)+'h ago':new Date(t).toLocaleDateString();};
 async function api(url,method='GET',data){const r=await fetch('/api/'+url,{method,headers:{'Content-Type':'application/json'},...(data?{body:JSON.stringify(data)}:{})});const v=await r.json();if(!r.ok)throw Error(v.error||'Request failed');return v;}
-const nav=[['Home',House],['Projects',FolderClosed],['GitHub',GitBranch],['Agents',Cpu],['Inbox',Inbox],['Automations',Workflow],['Connections',Cable],['Self edit',Code2]];
+const nav=[['Home',House],['Projects',FolderClosed],['GitHub',GitBranch],['Agents',Cpu],['Automations',Workflow],['Inbox',Inbox],['Connections',Cable],['Self edit',Code2]];
 const kinds=[['files','Files',Folder],['browser','Browser',Globe],['terminal','Terminal',TerminalSquare],['review','Changes',FileDiff],['artifacts','Artifacts',FileBox],['activity','Activity',Activity]];
 function IconButton({icon:Icon,label,onClick,active=false,disabled=false}){return <button type="button" className={'icon-btn '+(active?'selected':'')} title={label} aria-label={label} onClick={onClick} disabled={disabled}><Icon size={17} strokeWidth={1.5}/></button>}
 function Modal({title,close,children}){return <div className="overlay" onMouseDown={close}><section className="modal" role="dialog" aria-modal="true" aria-label={title} onMouseDown={e=>e.stopPropagation()}><header><h2>{title}</h2><IconButton icon={X} label="Close" onClick={close}/></header>{children}</section></div>}
@@ -86,7 +91,14 @@ function App(){
  useEffect(finishStartup,[]);
  const themeSettings=useThemes();
  const [state,setState]=useState({projects:[],sessions:[],agents:[],schedules:[]});
- const [sidebarSections,setSidebarSections]=useState(()=>getStored('wb-sidebar-sections',{projects:true,recent:true}));
+ const [sidebarSections,setSidebarSections]=useState(()=>({pinned:true,projects:true,recent:true,...getStored('wb-sidebar-sections',{})}));
+ const [suggestion,setSuggestion]=useState(null);
+ async function pinProject(project){
+  try{await api('projects/pin','POST',{id:project.id,pinned:!project.pinned});await refresh();}catch(e){fail(e);}
+ }
+ const orderedProjects=[...state.projects].sort((a,b)=>Number(!!b.pinned)-Number(!!a.pinned));
+ const pinnedProjects=orderedProjects.filter(project=>project.pinned);
+ const recentSessions=byActivity(state.sessions);
  function toggleSidebarSection(section){setSidebarSections(current=>{const next={...current,[section]:!current[section]};localStorage.setItem('wb-sidebar-sections',JSON.stringify(next));return next;});}
  const [profile,setProfile]=useState(()=>getStored('wb-profile','Goodstuff Designs'));
  const [profilePhoto,setProfilePhoto]=useState(()=>getStored('wb-profile-photo',''));
@@ -111,6 +123,7 @@ function App(){
  const [previewFile,setPreviewFile]=useState(null);
  const [fullscreenArtifact,setFullscreenArtifact]=useState(null);
  const [modal,setModal]=useState(''),[menu,setMenu]=useState(false),[collapsed,setCollapsed]=useState({});
+ useEffect(()=>window.workbenchDesktop?.onPairPhone?.(()=>setModal('mobile-pair')),[]);
  const [draft,setDraft]=useState(''),[agent,setAgent]=useState('pi'),[busy,setBusy]=useState(false),[search,setSearch]=useState('');
  const [model,setModel]=useState(()=>getStored('wb-models',{}).pi||''),[mode,setMode]=useState('build');
  const [providerRevision,setProviderRevision]=useState(0);
@@ -144,6 +157,9 @@ function App(){
    if(projectId===project.id){go('Projects');setProjectId(null);}
    await refresh();
   }catch(error){fail(error);}
+ }
+ async function archiveProject(project){
+  try{await flushEdits();await api('projects/archive','POST',{id:project.id,action:'archive'});for(const tab of tabs.filter(item=>item.projectId===project.id&&item.type==='browser'))window.workbenchDesktop?.browserClose(tab.id);if(projectId===project.id){setProjectId(null);setSessionId(null);go('Projects');}await refresh();}catch(error){fail(error);}
  }
  function githubAssist(projectId,repository,item){
   newSession();setProjectId(projectId);setMode('plan');
@@ -186,6 +202,14 @@ function App(){
  const pendingCount=inboxCounts(state.inbox||[]).review;
  const fail=e=>{setError(e.message||String(e));setTimeout(()=>setError(''),6000);};
  const refresh=useCallback(()=>api('state').then(s=>{setState(s);setLocked(false);}).catch(e=>{if(e.message==='Access denied')setLocked(true);else setError(e.message);}),[]);
+ useEffect(()=>{
+  const code=new URLSearchParams(location.hash.slice(1)).get('pair');
+  if(!code)return;
+  window.history.replaceState(null,'',location.pathname+location.search);
+  fetch('/api/mobile/pair/claim',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({code,name:'Android phone'})})
+   .then(async response=>{const result=await response.json();if(!response.ok)throw Error(result.error||'Pairing failed');await refresh();})
+   .catch(failure=>{setLocked(true);setError(failure.message);});
+ },[refresh]);
  const send=useCallback(m=>{if(socket.current?.readyState===1)socket.current.send(JSON.stringify(m));},[]);
  const subscribe=useCallback(fn=>{listeners.current.add(fn);return()=>listeners.current.delete(fn);},[]);
  useEffect(()=>{
@@ -193,11 +217,13 @@ function App(){
   function open(){if(stopped)return;const ws=new WebSocket((location.protocol==='https:'?'wss:':'ws:')+'//'+location.host+'/ws');socket.current=ws;
    ws.onopen=()=>{setConnected(true);refresh();};
    ws.onmessage=e=>{const m=JSON.parse(e.data);if(m.type==='browser.agent'){const t=m.payload;setTabs(old=>old.some(x=>x.id===t.id)?old.map(x=>x.id===t.id?{...x,...t}:x):[...old,t]);if(currentScope.current.sessionId===t.sessionId){setActive(t.id);setRight(true);setMobileDock(window.innerWidth<=900);}}if(m.type==='self.applied'){if(!import.meta.env.DEV){sessionStorage.setItem('wb-reload-page','Self edit');location.reload();}return;}if(m.type==='state')setState(old=>({...old,...m.payload}));if(m.type==='agent.output'){const {sessionId,messageIndex,message}=m.payload;setState(old=>({...old,sessions:old.sessions.map(s=>s.id!==sessionId?s:{...s,messages:s.messages.map((item,index)=>index===messageIndex?message:item)})}));}if(m.type==='connections')setState(old=>({...old,connections:m.payload}));if(m.type==='activity'||m.type==='runLog')setActivity(a=>({...a,[m.payload.sessionId]:[...(a[m.payload.sessionId]||[]),m.payload].slice(-100)}));for(const fn of listeners.current)fn(m);};
-   ws.onclose=()=>{setConnected(false);if(!stopped)timer=setTimeout(open,2000);};
+   ws.onclose=()=>{setConnected(false);if(!stopped){refresh();timer=setTimeout(open,2000);}};
   }open();return()=>{stopped=true;clearTimeout(timer);socket.current?.close();};
  },[refresh]);
  useEffect(()=>{if(projectId==null&&state.projects[0])setProjectId(state.projects[0].id);},[state.projects,projectId]);
  useEffect(()=>{if(connected&&projectId&&!state.projects.some(p=>p.id===projectId))setProjectId(null);},[connected,projectId,state.projects]);
+ useEffect(()=>{if(connected)setTabs(current=>current.filter(tab=>!tab.projectId||state.projects.some(project=>project.id===tab.projectId)));},[connected,state.projects]);
+ useEffect(()=>{if(connected&&sessionId&&!state.sessions.some(item=>item.id===sessionId)){setSessionId(null);if(page==='Session')setPage('New session');}},[connected,sessionId,state.sessions,page]);
  useEffect(()=>{
   const savedTabs=tabs.filter(tab=>!tab.projectPreview);
   const savedActive=savedTabs.some(tab=>tab.id===active)?active:null;
@@ -300,27 +326,31 @@ function App(){
  const activeTab=visibleTabs.find(t=>t.id===active);
  const pinActive=()=>{if(activeTab&&activeTab.type!=='browser'&&activeTab.type!=='terminal')setTabs(ts=>ts.map(t=>t.id===active?{...t,pinned:!t.pinned}:t));};
  const compact=()=>{setRight(false);setFull(false);setMobileDock(false);};
+ const sidebarProject=(p,withSessions=true)=><div key={p.id}><div className="project-sidebar-row"><button className={'project-row '+(project?.id===p.id?'current':'')} onClick={()=>{if(project?.id!==p.id||!['New session','Session'].includes(page)){newSession();setProjectId(p.id);}if(withSessions)setCollapsed(c=>({...c,[p.id]:!c[p.id]}));}}><ProjectIcon project={p}/><span>{p.name}</span>{withSessions&&state.sessions.some(s=>s.projectId===p.id)&&(collapsed[p.id]?<ChevronRight size={13}/>:<ChevronDown size={13}/>)}</button><button type="button" className={'project-pin '+(p.pinned?'is-pinned':'')} aria-label={(p.pinned?'Unpin ':'Pin ')+p.name} aria-pressed={!!p.pinned} title={p.pinned?'Unpin project':'Pin project'} onClick={()=>pinProject(p)}>{p.pinned?<PinOff size={13}/>:<Pin size={13}/>}</button></div>
+  {withSessions&&!collapsed[p.id]&&byActivity(state.sessions.filter(s=>s.projectId===p.id)).slice(0,10).map(s=><div className="side-session-item" key={s.id}><button className={'side-session '+(sessionId===s.id?'current':'')} onClick={()=>selectSession(s)}><MessageSquare size={14}/><span>{s.title}</span>{s.status==='running'&&<span className="sidebar-running" role="status" aria-label="Agent running" title="Agent running"><AgentSpinner/></span>}</button><IconButton icon={Trash2} label={'Delete session '+s.title} disabled={s.status==='running'} onClick={()=>deleteSession(s)}/></div>)}</div>;
+ if(locked&&window.GoodstuffDevice)return <div className="login-screen"><div><h1>Phone disconnected</h1><p className="sub">Pair this phone again from the laptop to open its workspace.</p><button className="primary" onClick={()=>window.GoodstuffDevice.openLocal()}>Open local chats</button>{error&&<p role="alert">{error}</p>}</div></div>;
  if(locked)return <div className="login-screen"><form onSubmit={async e=>{e.preventDefault();try{await api('login','POST',{token});setToken('');await refresh();}catch(err){fail(err);}}}><h1>Connect to Workbench</h1><p className="sub">Enter the access token configured on your host.</p><input type="password" autoComplete="current-password" required value={token} onChange={e=>setToken(e.target.value)} placeholder="Access token"/><button className="primary">Connect</button>{error&&<p role="alert">{error}</p>}</form></div>;
  return <ReferenceContext.Provider value={bus}>{window.workbenchDesktop?.customTitleBar&&<div className="window-titlebar"><WorkbenchMark size={16}/><span>Goodstuff-Work</span></div>}<div className={'app '+(left?'left-open':'left-closed')+(dockShown&&(project||activeTab?.type==='browser')?' right-open':' right-closed')+(full&&dockShown&&inChat&&project?' full-panel':'')+(mobileNav?' mobile-sidebar':'')+(mobileDock&&dockShown?' mobile-dock':'')} style={{'--dock-width':width+'px'}}>
   {left&&<aside className="sidebar">
    <div className="brand"><div className="brand-mark"><WorkbenchMark size={24}/></div><strong>Goodstuff-Work</strong><span className="spacer"/><IconButton icon={PanelLeftClose} label="Collapse sidebar" onClick={()=>{setLeft(false);setMobileNav(false);}}/></div>
    <button className="new-session" onClick={newSession}><Plus size={16}/> New Session</button>
    <nav className="nav" aria-label="Workspace navigation">
-    {nav.filter(([name])=>['Projects','Inbox','Self edit'].includes(name)).map(([name,Icon])=><button key={name} aria-current={name===page?'page':undefined} className={name===page?'nav-active':''} onClick={()=>go(name)}><Icon size={15}/>{name}{name==='Inbox'&&pendingCount>0&&<span className="nav-count">{pendingCount}</span>}</button>)}
+    {nav.filter(([name])=>['Projects','Automations','Inbox','Self edit'].includes(name)).map(([name,Icon])=><button key={name} aria-current={name===page?'page':undefined} className={name===page?'nav-active':''} onClick={()=>go(name)}><Icon size={15}/>{name}{name==='Inbox'&&pendingCount>0&&<span className="nav-count">{pendingCount}</span>}</button>)}
    </nav>
-   <div className="side-scroll"><div className="section-label"><button className="sidebar-section-toggle" aria-expanded={sidebarSections.projects} aria-controls="sidebar-projects" onClick={()=>toggleSidebarSection('projects')} >{sidebarSections.projects?<ChevronDown size={12}/>:<ChevronRight size={12}/>}Projects</button><IconButton icon={Plus} label="Create project" onClick={()=>setModal('project')}/></div>
-    <div id="sidebar-projects" hidden={!sidebarSections.projects}>{state.projects.map(p=><div key={p.id}><button className={'project-row '+(project?.id===p.id?'current':'')} onClick={()=>{if(project?.id!==p.id||!['New session','Session'].includes(page)){newSession();setProjectId(p.id);}setCollapsed(c=>({...c,[p.id]:!c[p.id]}));}}><Folder size={16}/><span>{p.name}</span>{state.sessions.some(s=>s.projectId===p.id)&&(collapsed[p.id]?<ChevronRight size={13}/>:<ChevronDown size={13}/>)}</button>
-     {!collapsed[p.id]&&state.sessions.filter(s=>s.projectId===p.id).slice(0,10).map(s=><div className="side-session-item" key={s.id}><button className={'side-session '+(sessionId===s.id?'current':'')} onClick={()=>selectSession(s)}><MessageSquare size={14}/><span>{s.title}</span>{s.status==='running'&&<span className="sidebar-running" role="status" aria-label="Agent running" title="Agent running"><AgentSpinner/></span>}</button><IconButton icon={Trash2} label={'Delete session '+s.title} disabled={s.status==='running'} onClick={()=>deleteSession(s)}/></div>)}</div>)}
+   <div className="side-scroll"><div className="section-label"><button className="sidebar-section-toggle" aria-expanded={sidebarSections.pinned} aria-controls="sidebar-pinned" onClick={()=>toggleSidebarSection('pinned')}>{sidebarSections.pinned?<ChevronDown size={12}/>:<ChevronRight size={12}/>}Pinned</button></div>
+    <div id="sidebar-pinned" hidden={!sidebarSections.pinned}>{pinnedProjects.map(p=>sidebarProject(p,false))}{!pinnedProjects.length&&<p className="side-note">No pinned projects</p>}</div>
+    <div className="section-label"><button className="sidebar-section-toggle" aria-expanded={sidebarSections.projects} aria-controls="sidebar-projects" onClick={()=>toggleSidebarSection('projects')} >{sidebarSections.projects?<ChevronDown size={12}/>:<ChevronRight size={12}/>}Projects</button><IconButton icon={Plus} label="Create project" onClick={()=>setModal('project')}/></div>
+    <div id="sidebar-projects" hidden={!sidebarSections.projects}>{orderedProjects.map(p=>sidebarProject(p))}
     {!state.projects.length&&<p className="side-note">No projects yet</p>}</div>
-    <div className="section-label"><button className="sidebar-section-toggle" aria-expanded={sidebarSections.recent} aria-controls="sidebar-recent" onClick={()=>toggleSidebarSection('recent')}>{sidebarSections.recent?<ChevronDown size={12}/>:<ChevronRight size={12}/>}Recent chats</button></div>
+    <div className="section-label"><button className="sidebar-section-toggle" aria-expanded={sidebarSections.recent} aria-controls="sidebar-recent" onClick={()=>toggleSidebarSection('recent')}>{sidebarSections.recent?<ChevronDown size={12}/>:<ChevronRight size={12}/>}Recent sessions</button></div>
     <div id="sidebar-recent" hidden={!sidebarSections.recent}>
-     {[...state.sessions].sort((a,b)=>String(b.updated).localeCompare(String(a.updated))).slice(0,15).map(item=><div className="side-session-item recent-chat" key={item.id}>
+     {recentSessions.slice(0,15).map(item=><div className="side-session-item recent-chat" key={item.id}>
       <button className={'side-session '+(sessionId===item.id?'current':'')} onClick={()=>selectSession(item)} title={item.title}><MessageSquare size={13}/><span>{item.title}</span>{item.status==='running'&&<span className="sidebar-running" role="status" aria-label="Agent running" title="Agent running"><AgentSpinner/></span>}</button>
-      <IconButton icon={Trash2} label={'Delete recent chat '+item.title} disabled={item.status==='running'} onClick={()=>deleteSession(item)}/>
+      <small className="recent-age">{time(item.updated||item.created)}</small><IconButton icon={Trash2} label={'Delete recent chat '+item.title} disabled={item.status==='running'} onClick={()=>deleteSession(item)}/>
      </div>)}
      {!state.sessions.length&&<p className="side-note">No chats yet</p>}
     </div>
-   </div><div className="side-footer"><div className="workspace-tools"><button className="tools-trigger" aria-expanded={toolsOpen} onClick={()=>setToolsOpen(value=>!value)}><Layers size={15}/><span>Workspace tools</span><ChevronDown size={12}/></button>{toolsOpen&&<nav className="workspace-tool-menu" aria-label="Workspace tools">{nav.filter(([name])=>!['Projects','Inbox','Self edit'].includes(name)).map(([name,Icon])=><button key={name} onClick={()=>{setToolsOpen(false);go(name);}}><Icon size={15}/>{name}</button>)}</nav>}</div><button aria-label="Open settings" className="profile-row" onClick={()=>go('Settings')}><Avatar photo={profilePhoto}/><span>{profile}</span><i title={connected?'Runtime connected':'Runtime disconnected'} className={'dot '+(connected?'ok':'')}/><Settings size={15}/></button></div>
+   </div><div className="side-footer">{window.workbenchDesktop&&<button type="button" className="tools-trigger" onClick={()=>setModal('mobile-pair')}><Monitor size={15}/> Pair a phone</button>}<div className="workspace-tools"><button className="tools-trigger" aria-expanded={toolsOpen} onClick={()=>setToolsOpen(value=>!value)}><Layers size={15}/><span>Workspace tools</span><ChevronDown size={12}/></button>{toolsOpen&&<nav className="workspace-tool-menu" aria-label="Workspace tools">{nav.filter(([name])=>!['Projects','Automations','Inbox','Self edit'].includes(name)).map(([name,Icon])=><button key={name} onClick={()=>{setToolsOpen(false);go(name);}}><Icon size={15}/>{name}</button>)}<button onClick={()=>{setToolsOpen(false);go('Archived');}}><FolderClosed size={15}/>Archived</button></nav>}</div><button aria-label="Open settings" className="profile-row" onClick={()=>go('Settings')}><Avatar photo={profilePhoto}/><span>{profile}</span><i title={connected?'Runtime connected':'Runtime disconnected'} className={'dot '+(connected?'ok':'')}/><Settings size={15}/></button></div>
   </aside>}
   <main className="main">
    <header className="topbar">
@@ -341,7 +371,7 @@ function App(){
      <div className="page-heading"><div><div className="eyebrow">WORKSPACE</div><h1>Workspace overview</h1><p className="sub">Your projects, sessions and automations in one place.</p></div><button className="primary" onClick={newSession}><Plus size={16}/> New session</button></div>
      <div className="metrics">{[['Projects',state.projects.length,Folder],['Sessions',state.sessions.length,MessageSquare],['Running',state.sessions.filter(s=>s.status==='running').length,Activity],['Scheduled',state.schedules.filter(s=>s.enabled).length,Clock]].map(([n,v,I])=><div key={n}><I size={18}/><span><b>{v}</b><small>{n}</small></span></div>)}</div>
      <div className="section-heading"><h2>Recent sessions</h2><button className="text-btn" onClick={()=>go('Projects')}>View projects <ArrowRight size={14}/></button></div>
-     {state.sessions.length?<SessionList sessions={state.sessions.slice(0,8)} state={state} select={selectSession} remove={deleteSession}/>:<div className="empty-row"><MessageSquare size={20}/><div><b>No sessions yet</b><p>Start a conversation with an agent in your project.</p></div><button className="secondary" onClick={newSession}>Start session</button></div>}
+     {state.sessions.length?<SessionList sessions={recentSessions.slice(0,8)} state={state} select={selectSession} remove={deleteSession}/>:<div className="empty-row"><MessageSquare size={20}/><div><b>No sessions yet</b><p>Start a conversation with an agent in your project.</p></div><button className="secondary" onClick={newSession}>Start session</button></div>}
      <div className="section-heading spaced"><h2>Upcoming automations</h2><button className="text-btn" onClick={()=>go('Automations')}>Manage <ArrowRight size={14}/></button></div>
      {state.schedules.filter(s=>s.enabled).length?<div className="rows">{state.schedules.filter(s=>s.enabled).map(s=><div className="row" key={s.id}><Clock size={16}/><b>{s.name}</b><span className="spacer"/>{new Date(s.nextRun).toLocaleString()}</div>)}</div>:<div className="empty-row"><CalendarClock size={20}/><div><b>No scheduled tasks</b><p>Set up a recurring task for an agent.</p></div><button className="secondary" onClick={()=>setModal('schedule')}>Create task</button></div>}
     </div>}
@@ -352,6 +382,7 @@ function App(){
       {session?.messages.map((message,index)=><article className={'message '+message.role} key={index}
        {...(message.role==='user'?{'data-chat-turn':true,'data-chat-label':message.text?.slice(0,100)}:{})}>
        {message.role!=='user'&&<div className="message-meta"><small>{message.role==='system'?'System':state.agents.find(item=>item.id===session.agent)?.name||'Agent'}</small><MessageTime at={message.at}/></div>}
+       <div className={message.role==='user'?'user-message-bubble':'message-body'}>
        <MessageClamp forceOpen={message.role!=='user'||message.events?.some(event=>event.permissionId&&event.status==='running')}>
          {message.role==='user'?<div className="user-message-text">{message.text}</div>:message.parts?.length ? groupActivityParts(message.parts,message.events||[]).map((part,partIndex,groups)=>part.type==='text'
           ? <StreamingText key={part.id} text={part.text} streaming={session.status==='running'&&index===session.messages.length-1&&partIndex===groups.length-1}>{text=><MessageMarkdown text={text} onOpenBrowser={openChatBrowser}/>}</StreamingText>
@@ -362,6 +393,7 @@ function App(){
        {message.skillChange&&<SkillProposal key={message.skillChange.id} proposal={message.skillChange} sessionId={session.id} api={api} refresh={refresh} fail={fail}/>}
          <ChatFileCards sessionId={session.id} files={[...(message.files||[]),...(message.attachments||[]).map(file=>({...file,format:'legacy'})),...(message.expiredAttachments||[]).map(name=>({name,expired:true}))]} onOpen={file=>setPreviewFile({...file,sessionId:session.id})}/>
        {message.referenceIds?.length>0&&<div className="reference-strip">{message.referenceIds.map(id=>state.references?.find(item=>item.id===id)).filter(Boolean).map(reference=><ReferenceChip key={reference.id} reference={reference}/>)}</div>}
+       </div>
        {!(message.role==='assistant'&&session.status==='running'&&index===session.messages.length-1)&&<MessageActions message={message} title={session.title} fail={fail}/>}
       </article>)}
       {session?.status==='running'&&<div className="agent-running" role="status"><AgentSpinner/>Agent is running…</div>}
@@ -390,14 +422,15 @@ function App(){
     </div>}
     {page==='Self edit'&&<SelfEditPanel api={api} state={state} begin={beginSelfEdit} fail={fail} flushEdits={flushEdits}/>}
     {page==='Inbox'&&<InboxView state={state} api={api} projectId={project?.id} openItem={openInboxItem} reply={i=>replyInbox(i).catch(fail)} fail={fail}/>}
-    {page==='Projects'&&<div className="page-pad projects-page"><div className="page-heading"><div><h1>Projects</h1><p className="sub">Manage local workspaces and their sessions.</p></div><button className="primary" onClick={()=>setModal('project')}><Plus size={16}/> New project</button></div><div className="rows">{state.projects.map(p=><div className="project-card" key={p.id}><FolderOpen size={20}/><div className="project-list-description"><b>{p.name}</b><p title={p.path}>{p.path}</p>{p.description&&<p>{p.description}</p>}</div><div className="project-list-actions"><button className="secondary" aria-label={'Overview for '+p.name} onClick={()=>showOverview(p.id)}>Overview</button><button className="secondary" onClick={()=>{setProjectId(p.id);newSession();}}>New session</button><IconButton icon={FileCode} label={'Edit '+p.name} onClick={()=>{setEditingProject(p);setModal('edit-project');}}/><IconButton icon={Trash2} label={'Delete '+p.name} disabled={p.kind==='self'} onClick={()=>deleteProject(p)}/></div></div>)}</div><div className="section-heading spaced"><h2>All sessions</h2></div><SessionList sessions={state.sessions} state={state} select={selectSession} remove={deleteSession}/></div>}
-    {page==='Project overview'&&(project?<ProjectOverview key={project.id} project={project} sessions={state.sessions.filter(item=>item.projectId===project.id)} api={api} onBack={()=>go('Projects')} onNewSession={newSession} onOpenFile={path=>openFile({projectId:project.id,path})} onSelectSession={selectSession} onViewFiles={()=>addTab('files',{projectId:project.id})} onEdit={()=>{setEditingProject(project);setModal('edit-project');}} onDelete={()=>deleteProject(project)} onProjectChanged={refresh}/>:<div className="page-pad"><button type="button" className="secondary" onClick={()=>go('Projects')}>All projects</button><p className="sub">Project unavailable.</p></div>)}
+    {page==='Projects'&&<div className="page-pad projects-page"><div className="page-heading"><div><h1>Projects</h1><p className="sub">Manage local workspaces and their sessions.</p></div><button className="primary" onClick={()=>setModal('project')}><Plus size={16}/> New project</button></div><div className="rows">{state.projects.map(p=><div className="project-card" key={p.id}><ProjectIcon project={p} size={20}/><div className="project-list-description"><b>{p.name}</b><p title={p.path}>{p.path}</p>{p.description&&<p>{p.description}</p>}</div><div className="project-list-actions"><button className="secondary" aria-label={'Overview for '+p.name} onClick={()=>showOverview(p.id)}>Overview</button><button className="secondary" onClick={()=>{setProjectId(p.id);newSession();}}>New session</button><IconButton icon={FileCode} label={'Edit '+p.name} onClick={()=>{setEditingProject(p);setModal('edit-project');}}/><IconButton icon={FolderClosed} label={'Archive '+p.name} disabled={p.kind==='self'} onClick={()=>archiveProject(p)}/><IconButton icon={Trash2} label={'Delete '+p.name} disabled={p.kind==='self'} onClick={()=>deleteProject(p)}/></div></div>)}</div><div className="section-heading spaced"><h2>All sessions</h2></div><SessionList sessions={recentSessions} state={state} select={selectSession} remove={deleteSession}/></div>}
+    {page==='Archived'&&<ArchivedProjects projects={state.archivedProjects||[]} api={api} onRestore={refresh} fail={fail}/>}
+    {page==='Project overview'&&(project?<ProjectOverview key={project.id} project={project} sessions={state.sessions.filter(item=>item.projectId===project.id)} api={api} onBack={()=>go('Projects')} onNewSession={newSession} onOpenFile={path=>openFile({projectId:project.id,path})} onSelectSession={selectSession} onViewFiles={()=>addTab('files',{projectId:project.id})} onEdit={()=>{setEditingProject(project);setModal('edit-project');}} onArchive={()=>archiveProject(project)} onDelete={()=>deleteProject(project)} onProjectChanged={refresh}/>:<div className="page-pad"><button type="button" className="secondary" onClick={()=>go('Projects')}>All projects</button><p className="sub">Project unavailable.</p></div>)}
     {page==='GitHub'&&<GitHubPage projects={state.projects} projectId={project?.id??state.projects[0]?.id} onProject={setProjectId} api={api} refresh={refresh} fail={fail} onAssist={githubAssist}/>}
     {page==='Agents'&&<div className="page-pad"><div className="page-heading"><div><h1>Agents</h1><p className="sub">Runtimes detected on this computer.</p></div><button className="secondary" onClick={async()=>{try{await api('agents/refresh','POST',{});await refresh();}catch(e){fail(e);}}}><RefreshCw size={15}/> Refresh</button></div><div className="rows">{state.agents.map(a=><div className="project-card" key={a.id}><Layers size={20}/><div><b>{a.name}</b><p>{a.executable||a.cmd+' not found on PATH'}</p></div><span className="spacer"/><span className="badge"><i className={'dot '+(a.installed?'ok':'')}/>{a.installed?'Installed':'Not installed'}</span></div>)}</div></div>}
-    {page==='Automations'&&<div className="page-pad"><div className="page-heading"><div><h1>Automations</h1><p className="sub">Run skills in the background from scheduled or incoming events.</p></div><button className="secondary" onClick={()=>setModal('schedule')}><Plus size={16}/> Simple schedule</button></div><TriggerPanel state={state} api={api} projectId={project?.id} modal={setModal} openInbox={()=>go('Inbox')} fail={fail}/><div className="section-heading spaced"><h2>Simple schedules</h2></div><div className="rows">{state.schedules.map(s=><div className="project-card" key={s.id}><Clock size={18}/><div><b>{s.name}</b><p>{s.frequency} · {s.enabled?new Date(s.nextRun).toLocaleString():'Paused'}</p></div><span className="spacer"/>{[['run',Play],['toggle',s.enabled?Pause:Play],['delete',Trash2]].map(([a,I])=><IconButton key={a} icon={I} label={a} onClick={()=>{if(a==='delete'&&!confirm('Delete task?'))return;api('schedules/action','POST',{id:s.id,action:a}).then(refresh).catch(fail);}}/>)}</div>)}</div>{!state.schedules.length&&<p className="sub">No tasks have been scheduled.</p>}</div>}
+    {page==='Automations'&&<div className="page-pad"><div className="page-heading"><div><h1>Automations</h1><p className="sub">Run skills in the background from scheduled or incoming events.</p></div><button className="secondary" onClick={()=>{setSuggestion(null);setModal('schedule');}}><Plus size={16}/> Simple schedule</button></div><DailyAutomationIdeas state={state} projectId={project?.id} onChoose={idea=>{setSuggestion(idea);setModal('schedule');}}/><TriggerPanel state={state} api={api} projectId={project?.id} modal={setModal} openInbox={()=>go('Inbox')} fail={fail}/><div className="section-heading spaced"><h2>Simple schedules</h2></div><div className="rows">{state.schedules.map(s=><div className="project-card" key={s.id}><Clock size={18}/><div><b>{s.name}</b><p>{s.frequency} · {s.enabled?new Date(s.nextRun).toLocaleString():'Paused'}</p></div><span className="spacer"/>{[['run',Play],['toggle',s.enabled?Pause:Play],['delete',Trash2]].map(([a,I])=><IconButton key={a} icon={I} label={a} onClick={()=>{if(a==='delete'&&!confirm('Delete task?'))return;api('schedules/action','POST',{id:s.id,action:a}).then(refresh).catch(fail);}}/>)}</div>)}</div>{!state.schedules.length&&<p className="sub">No tasks have been scheduled.</p>}</div>}
     {page==='Connections'&&<ConnectionsPanel connections={state.connections||[]} api={api} refresh={refresh}/>}
     {page==='Settings'&&<div className="page-pad settings-page"><h1>Settings</h1>
-      <div className="settings-layout"><nav aria-label="Settings sections">{[['Profile',Settings],['Appearance',SlidersHorizontal],['Providers',Cpu],['Skills',BookOpen],['Browser',Globe],['Runtime',Activity]].map(([section,Icon])=><button key={section} aria-current={settingsSection===section?'page':undefined} onClick={()=>setSettingsSection(section)}><Icon size={15}/>{section}</button>)}</nav>
+      <div className="settings-layout"><nav aria-label="Settings sections">{[['Profile',Settings],['Appearance',SlidersHorizontal],['Providers',Cpu],['Skills',BookOpen],['Browser',Globe],['Runtime',Activity],['Help',BookOpen],['Info',Shield]].map(([section,Icon])=><button key={section} aria-current={settingsSection===section?'page':undefined} onClick={()=>setSettingsSection(section)}><Icon size={15}/>{section}</button>)}</nav>
      <div className="settings-content">
       {settingsSection==='Profile'&&<section><h2>Profile</h2><ProfilePhoto photo={profilePhoto} onPhoto={updateProfilePhoto} fail={fail}/><label>Display name<input value={profile} maxLength={60} onChange={e=>{setProfile(e.target.value);localStorage.setItem('wb-profile',JSON.stringify(e.target.value));}}/></label></section>}
       {settingsSection==='Appearance'&&<ThemeSettings {...themeSettings} fail={fail}/>}
@@ -405,6 +438,8 @@ function App(){
       {settingsSection==='Skills'&&<SkillsSettings api={api} fail={fail} onUse={()=>{newSession();addSkill('skill',project?.id);}}/>}
       {settingsSection==='Browser'&&<BrowserSettings home={browserHome} onSave={url=>{localStorage.setItem('wb-browser-home',JSON.stringify(url));setBrowserHome(url);}}/>}
       {settingsSection==='Runtime'&&<section><h2>Runtime</h2><p className="runtime-status"><i className={'dot '+(connected?'ok':'')}/>{connected?'Connected':'Disconnected'}</p></section>}
+      {settingsSection==='Help'&&<HelpPanel/>}
+      {settingsSection==='Info'&&<InfoPanel version={state.version}/>}
      </div></div>
     </div>}
    </div>
@@ -428,16 +463,17 @@ function App(){
   {modal==='project'&&<Modal title="Create project" close={()=>setModal('')}><ProjectForm api={api} submit={async b=>{const p=await api('projects','POST',b);setProjectId(p.id);setModal('');if(page!=='New session')setPage('Projects');await refresh();}}/></Modal>}
   {modal==='trigger'&&<Modal title="Create event trigger" close={()=>setModal('')}><TriggerForm projects={state.projects} agents={state.agents} projectId={project?.id} api={api} fail={fail} submit={async b=>{const r=await api('triggers','POST',b);setModal('');go('Automations');if(r.webhookToken){setWebhookSecret(r);setModal('webhook-secret');}refresh();}}/></Modal>}
   {modal==='webhook-secret'&&webhookSecret&&<Modal title="Webhook credentials" close={()=>{setWebhookSecret(null);setModal('')}}><WebhookSecret info={webhookSecret} close={()=>{setWebhookSecret(null);setModal('')}}/></Modal>}
-  {modal==='schedule'&&<Modal title="Schedule a task" close={()=>setModal('')}><ScheduleForm projects={state.projects} agents={state.agents} projectId={project?.id} submit={async b=>{try{await api('schedules','POST',b);setModal('');setPage('Automations');refresh();}catch(e){fail(e);}}}/></Modal>}
+  {modal==='schedule'&&<Modal title="Schedule a task" close={()=>setModal('')}><ScheduleForm projects={state.projects} agents={state.agents} projectId={project?.id} suggestion={suggestion} submit={async b=>{try{await api('schedules','POST',b);setModal('');setPage('Automations');refresh();}catch(e){fail(e);}}}/></Modal>}
   {modal==='connection-setup'&&<Modal title="Connection setup" close={()=>setModal('')}><p className="sub">Register an OAuth application with the provider, then set its client ID on the host. Canva also requires a client secret. Desktop mode uses OS credential storage.</p><p className="sub">See the README for environment variables and callback URLs. Restart Workbench after changing the configuration.</p><button className="secondary" onClick={()=>setModal('')}>Done</button></Modal>}
   {modal==='connection-data'&&connectionResult&&<Modal title={connectionResult.name} close={()=>setModal('')}><pre className="connection-data">{JSON.stringify(connectionResult.data,null,2)}</pre></Modal>}
   {modal==='palette'&&<CommandPalette api={api} state={state} projectId={project?.id} tabs={tabs} kinds={kinds} actions={paletteActions} close={()=>setModal('')} fail={fail}/>}
+  {modal==='mobile-pair'&&<Modal title="Pair a phone" close={()=>setModal('')}><MobilePairing/></Modal>}
   <ReferenceMenu menu={refMenu} close={()=>setRefMenu(null)}/>
  </div></ReferenceContext.Provider>;
 }
 function SessionList({sessions,state,select,remove}){return <div className="rows">{sessions.map(s=><div className="session-list-item" key={s.id}><button className="session-row" onClick={()=>select(s)}><MessageSquare size={16}/><span className="session-name">{s.title}<small>{state.projects.find(p=>p.id===s.projectId)?.name}</small></span><span className="row-agent">{state.agents.find(a=>a.id===s.agent)?.name}</span><span className="badge">{s.status}</span><small>{time(s.updated)}</small></button><IconButton icon={Trash2} label={'Delete session '+s.title} disabled={s.status==='running'} onClick={()=>remove(s)}/></div>)}</div>}
-function ScheduleForm({projects,agents,projectId,submit}){
- const [name,N]=useState(''),[prompt,T]=useState(''),[project,P]=useState(projectId),[agent,A]=useState('pi'),[frequency,F]=useState('daily'),[date,D]=useState('');
+function ScheduleForm({projects,agents,projectId,suggestion,submit}){
+ const [name,N]=useState(suggestion?.title||''),[prompt,T]=useState(suggestion?.prompt||''),[project,P]=useState(suggestion?.projectId||projectId||projects[0]?.id||''),[agent,A]=useState('pi'),[frequency,F]=useState('daily'),[date,D]=useState('');
  return <form onSubmit={e=>{e.preventDefault();submit({name,prompt,projectId:project,agent,frequency,nextRun:date?new Date(date).toISOString():undefined});}}>
  <label>Task name<input required value={name} onChange={e=>N(e.target.value)}/></label><label>Project<select value={project} onChange={e=>P(e.target.value)}>{projects.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</select></label>
  <label>Agent<select value={agent} onChange={e=>A(e.target.value)}>{agents.map(a=><option key={a.id} value={a.id}>{a.name}</option>)}</select></label>

@@ -24,7 +24,8 @@ function FolderBrowser({api,initial,onSelect,onCancel}){
 export default function ProjectForm({submit,initial,api}){
  const [name,setName]=useState(initial?.name||''),[path,setPath]=useState(initial?.path||'');
  const [description,setDescription]=useState(initial?.description||''),[repository,setRepository]=useState(initial?.githubPublishRepo||'');
- const [source,setSource]=useState('local'),[browsing,setBrowsing]=useState(false),[busy,setBusy]=useState(false),[error,setError]=useState('');
+ const [appearanceType,setAppearanceType]=useState(initial?.appearance?.type||'default'),[color,setColor]=useState(initial?.appearance?.color||'#10b981'),[imageData,setImageData]=useState(null);
+ const [source,setSource]=useState(window.workbenchDesktop?'local':'new'),[browsing,setBrowsing]=useState(false),[busy,setBusy]=useState(false),[error,setError]=useState('');
  async function browse(){
   setError('');
   try{
@@ -34,19 +35,23 @@ export default function ProjectForm({submit,initial,api}){
  }
  async function save(event){
   event.preventDefault();setBusy(true);setError('');
-  try{await submit({name,path:initial?undefined:path,description,githubRepository:repository,source:initial?undefined:source});}
+  try{
+   if(appearanceType==='image'&&!imageData&&initial?.appearance?.type!=='image')throw Error('Choose a project image');
+   const appearance=appearanceType==='image'?(imageData?{type:'image',dataUrl:imageData}:undefined):appearanceType==='color'?{type:'color',color}:{type:'default'};
+   await submit({name,path:initial?undefined:path,description,githubRepository:repository,source:initial?undefined:source,appearance});
+  }
   catch(failure){setError(failure.message);}
   finally{setBusy(false);}
  }
  return <form className="project-form" onSubmit={save}>
   <label>Project name<input required value={name} onChange={event=>setName(event.target.value)} placeholder="e.g. Website Studio"/></label>
   {!initial&&<label>Project source<select value={source} onChange={event=>{setSource(event.target.value);setPath('');setBrowsing(false);}}>
-   <option value="local">Existing local folder</option><option value="github">Clone from GitHub</option><option value="new">Create an empty folder</option>
+   {window.workbenchDesktop&&<option value="local">Existing local folder</option>}<option value="github">Clone from GitHub</option><option value="new">Create an empty folder</option>
   </select></label>}
   {!initial&&source!=='new'&&<>
    <label>{source==='github'?'Destination parent folder (optional)':'Local folder'}<span className="folder-location">
     <input required={source==='local'} value={path} onChange={event=>setPath(event.target.value)} placeholder={source==='github'?'Default projects folder':'Choose a folder path'}/>
-    <button type="button" className="secondary" onClick={browse}><FolderOpen size={16}/> Browse</button>
+    {window.workbenchDesktop&&<button type="button" className="secondary" onClick={browse}><FolderOpen size={16}/> Browse</button>}
    </span></label>
    {browsing&&<FolderBrowser api={api} initial={path} onCancel={()=>setBrowsing(false)} onSelect={folder=>{setPath(folder);setBrowsing(false);}}/>}
   </>}
@@ -54,6 +59,13 @@ export default function ProjectForm({submit,initial,api}){
   {(initial||source==='github'||source==='new'||source==='local')&&<label>GitHub repository {(!initial&&source==='github')?'':'(optional)'}
    <input required={!initial&&source==='github'} value={repository} onChange={event=>setRepository(event.target.value)} placeholder="https://github.com/owner/repository"/>
   </label>}
+  <label>Project icon<select aria-label="Project icon" value={appearanceType} onChange={event=>setAppearanceType(event.target.value)}><option value="default">Default folder</option><option value="color">Colored folder</option><option value="image">Logo or photo</option></select></label>
+  {appearanceType==='color'&&<label>Folder color<input type="color" value={color} onChange={event=>setColor(event.target.value)}/></label>}
+  {appearanceType==='image'&&<label>Logo or photo (PNG, JPEG, WebP, or GIF; up to 500 KB)<input type="file" accept="image/png,image/jpeg,image/webp,image/gif" onChange={async event=>{
+   const file=event.target.files?.[0];if(!file)return;
+   if(file.size>500_000){setError('Project image must be 500 KB or smaller');return;}
+   try{const value=await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(reader.result);reader.onerror=()=>reject(Error('Could not read image'));reader.readAsDataURL(file);});setImageData(value);setError('');}catch(failure){setError(failure.message);}
+  }}/>{(imageData||initial?.appearance?.type==='image')&&<img className="project-logo-preview" src={imageData||'/api/projects/logo?id='+encodeURIComponent(initial.id)+'&v='+encodeURIComponent(initial.appearance.version||0)} alt="Project icon preview"/>}</label>}
   {error&&<p role="alert" className="project-form-error">{error}</p>}
   <button className="primary" disabled={busy||browsing}>{busy?(source==='github'?'Cloning…':'Saving…'):initial?'Save changes':'Create project'}</button>
  </form>;

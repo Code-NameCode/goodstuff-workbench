@@ -42,7 +42,8 @@ export function ProviderSettings({api,onChange}){
   let newId=p.id==='custom'?'':p.id;
   if(newId){let n=2;while(catalog.providers.some(item=>item.id===newId))newId=p.id+'-'+n++;}
   setForm(old=>({...old,id:old.hasKey!==undefined?old.id:newId,name:p.id==='custom'?'':p.name,api:p.api,baseUrl:p.baseUrl}));
-  setIds('');autoIds.current='';setForm(old=>({...old,models:[]}));
+  const suggested=p.id==='zai-coding'?'glm-5.4':'';
+  setIds(suggested);autoIds.current=suggested;setForm(old=>({...old,models:[]}));
  }
  const field=(name,value)=>setForm(old=>({...old,[name]:value}));
  async function save(event){

@@ -1,6 +1,7 @@
 import React,{useEffect,useId,useState,useRef} from 'react';
-import {ArrowLeft,BookOpen,FileText,FolderOpen,GitBranch,GitCommitHorizontal,MessageSquare,Pencil,Plus,RefreshCw,Trash2,Upload} from 'lucide-react';
+import {ArrowLeft,BookOpen,FileText,FolderClosed,FolderOpen,GitBranch,GitCommitHorizontal,MessageSquare,Pencil,Plus,RefreshCw,Trash2,Upload} from 'lucide-react';
 import MarkdownPreview from './MarkdownPreview.jsx';
+import GitHubCredentials from './GitHubCredentials.jsx';
 import {attachmentTypes,readUploads} from './uploads.js';
 import './project-overview.css';
 
@@ -19,7 +20,7 @@ function FileLink({path,onOpen,children}){
  return <button type="button" className="overview-file-link" onClick={()=>onOpen(path)}>{children||path}</button>;
 }
 
-export default function ProjectOverview({project,sessions,api,onBack,onNewSession,onOpenFile,onSelectSession,onViewFiles,onEdit,onDelete,onProjectChanged}){
+export default function ProjectOverview({project,sessions,api,onBack,onNewSession,onOpenFile,onSelectSession,onViewFiles,onEdit,onArchive,onDelete,onProjectChanged}){
  const [overview,setOverview]=useState(null),[refreshKey,refresh]=useState(0),[loading,setLoading]=useState(true);
  const [busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState('');
  const [ruleDraft,setRuleDraft]=useState(null),[filePath,setFilePath]=useState('');
@@ -60,7 +61,20 @@ export default function ProjectOverview({project,sessions,api,onBack,onNewSessio
  }
 
  const {repository,readme,context}=overview||{};
- const remote=project.githubPublishRepo?'https://github.com/'+project.githubPublishRepo:repository?.remote;
+ const savedRepo=project.githubPublishRepo||project.githubRepositories?.[0];
+ const remote=savedRepo?'https://github.com/'+savedRepo:repository?.remote;
+ const [pushStatus,setPushStatus]=useState('');
+ async function pushBranch(){
+  if(!project.githubPublishRepo||!confirm('Push the current branch to '+project.githubPublishRepo+'?'))return;
+  setBusy(true);setPushStatus('');setError('');
+  try{const result=await api('github/push','POST',{projectId:project.id,repository:project.githubPublishRepo});setPushStatus('Pushed '+result.branch+' to '+project.githubPublishRepo+'.');}
+  catch(failure){setError(failure.message);}finally{setBusy(false);}
+ }
+ async function useOrigin(){
+  setBusy(true);setError('');
+  try{await api('projects/repository','PATCH',{id:project.id,repository:repository.remote,updateOrigin:false});await onProjectChanged();setNotice('Git origin saved as the GitHub destination.');}
+  catch(failure){setError(failure.message);}finally{setBusy(false);}
+ }
  const changedFiles=repository?.changes.items||overview?.recentFiles||[];
  const blocked=busy||loading;
 
@@ -71,6 +85,7 @@ export default function ProjectOverview({project,sessions,api,onBack,onNewSessio
    <div className="overview-controls">
     <button type="button" className="secondary" onClick={onViewFiles}><FolderOpen size={15}/> View files</button>
     <button type="button" className="secondary" onClick={onEdit}><Pencil size={15}/> Rename / edit</button>
+    {project.kind!=='self'&&<button type="button" className="secondary" onClick={onArchive}><FolderClosed size={15}/> Archive</button>}
      <button type="button" className="secondary" onClick={onDelete}><Trash2 size={15}/> Remove project</button>
     <button type="button" className="secondary" onClick={()=>refresh(key=>key+1)} disabled={blocked}><RefreshCw size={15} aria-hidden="true"/>Refresh</button>
     <button type="button" className="primary" onClick={onNewSession}><Plus size={15} aria-hidden="true"/>New session</button>
@@ -78,6 +93,7 @@ export default function ProjectOverview({project,sessions,api,onBack,onNewSessio
   </header>
   {error&&<p className="overview-feedback" role="alert">{error}</p>}
   {notice&&<p className="overview-feedback" role="status">{notice}</p>}
+  {pushStatus&&<p className="overview-feedback" role="status">{pushStatus}</p>}
   <div className="overview-stats">
    <div><span>Total sessions</span><b>{currentSessions.length}</b></div>
    <div><span>Running sessions</span><b>{currentSessions.filter(session=>session.status==='running').length}</b></div>
@@ -92,12 +108,17 @@ export default function ProjectOverview({project,sessions,api,onBack,onNewSessio
      </li>)}</ul>:<p className="overview-empty sub">No sessions yet.</p>}
     </Section>
     <Section title="Git repository" icon={GitBranch} controls={<button type="button" className="secondary" onClick={()=>{setRepoValue(project.githubPublishRepo||'');setUpdateOrigin(!!repository?.root);setRepoEditing(!repoEditing);setError('');}}>{project.githubPublishRepo?'Change GitHub repo':'Add GitHub repo'}</button>}>
+     <GitHubCredentials api={api}/>
+     {!project.githubPublishRepo&&savedRepo&&<button type="button" className="primary" disabled={busy} onClick={async()=>{setBusy(true);try{await api('projects/repository','PATCH',{id:project.id,repository:savedRepo,updateOrigin:false});await onProjectChanged();setNotice('Publish destination saved.');}catch(failure){setError(failure.message);}finally{setBusy(false);}}}>Use saved repository for publishing</button>}
+     {!project.githubPublishRepo&&repository?.remote&&/github\.com[/:]/i.test(repository.remote)&&<button type="button" className="primary" disabled={busy} onClick={useOrigin}>Use Git origin for GitHub</button>}
+     {project.githubPublishRepo&&<button type="button" className="primary" disabled={busy} onClick={pushBranch}>{busy?'Pushing…':'Push current branch'}</button>}
      {repoEditing&&<form className="overview-form" onSubmit={async event=>{
       event.preventDefault();setBusy(true);setError('');setNotice('');
       try{await api('projects/repository','PATCH',{id:project.id,repository:repoValue.trim(),updateOrigin:!!repoValue.trim()&&updateOrigin});await onProjectChanged();setRepoEditing(false);setNotice('GitHub repository updated.');refresh(key=>key+1);}
       catch(failure){setError(failure.message);}finally{setBusy(false);}
      }}>
       <label>GitHub repository<input value={repoValue} onChange={event=>setRepoValue(event.target.value)} placeholder="https://github.com/owner/repository"/></label>
+      {repository?.remote&&/github\.com[/:]/i.test(repository.remote)&&<button type="button" className="secondary" onClick={()=>setRepoValue(repository.remote)}>Use existing Git origin</button>}
       {repository?.root&&<label className="repo-checkbox"><input type="checkbox" checked={updateOrigin} onChange={event=>setUpdateOrigin(event.target.checked)}/> Update local Git origin</label>}
       <p className="sub">Clear the field to remove the Workbench link. The local Git origin will be kept.</p>
       <div className="overview-controls"><button className="primary" disabled={busy}>Save repository</button><button type="button" className="secondary" onClick={()=>setRepoEditing(false)}>Cancel</button></div>

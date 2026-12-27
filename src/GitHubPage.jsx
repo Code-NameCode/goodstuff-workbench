@@ -1,8 +1,9 @@
 import React,{useState,useEffect} from 'react';
+import GitHubCredentials from './GitHubCredentials.jsx';
 
 export default function GitHubPage({projects,projectId,onProject,api,refresh,onAssist,fail}) {
  const project=projects.find(item=>item.id===projectId);
- const repositories=project?.githubRepositories||[];
+ const repositories=[...new Set([project?.githubPublishRepo,...(project?.githubRepositories||[])].filter(Boolean))];
  const [repository,setRepository]=useState('');
  const [input,setInput]=useState('');
  const [result,setResult]=useState(null);
@@ -28,7 +29,7 @@ export default function GitHubPage({projects,projectId,onProject,api,refresh,onA
   try{
    const result=await api('github/push','POST',{projectId:project.id,repository:target});
    setPushResult('Pushed '+result.branch+' to '+target+'.');
-  }catch(error){fail(error);}
+  }catch(error){setPushResult(error.message);}
   finally{setPushing(false);}
  }
  async function load() {
@@ -42,6 +43,7 @@ export default function GitHubPage({projects,projectId,onProject,api,refresh,onA
  const current=result?.key===project?.id+'/'+selected?result:null;
  return <div className="page-pad compact-page">
   <h1>GitHub</h1>
+  <GitHubCredentials api={api} onChange={refresh}/>
   {!project?<p className="sub">Create a project to add a repository.</p>:<>
    <label>Project <select value={project.id} onChange={event=>onProject(event.target.value)}>{projects.map(item=><option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
    <form className="github-form" onSubmit={save}><label>Repository<input required value={input} onChange={event=>setInput(event.target.value)} placeholder="owner/repository"/></label><button className="secondary">Add repository</button></form>
@@ -52,7 +54,8 @@ export default function GitHubPage({projects,projectId,onProject,api,refresh,onA
     <button className="text-btn" onClick={()=>api('github/repositories','POST',{projectId:project.id,repository:selected,action:'remove'}).then(refresh).catch(fail)}>Remove</button>
    </div>}
    {project.githubPublishRepo&&<div className="github-actions"><span>Push destination <strong>{project.githubPublishRepo}</strong></span><button className="secondary" disabled={pushing} onClick={push}>{pushing?'Pushing…':'Push current branch'}</button></div>}
-   {pushResult&&<p className="sub" role="status">{pushResult}</p>}
+   {!project.githubPublishRepo&&<p className="sub">Set the push destination in the project overview.</p>}
+   {pushResult&&<p className="sub" role="status" style={{whiteSpace:'pre-wrap'}}>{pushResult}</p>}
    <p className="sub">Issues and pull requests use the GitHub CLI account on this computer.</p>
    {current?.partial&&<p className="sub">{current.partial} could not be loaded.</p>}
    {current&&!current.items.length&&<p className="sub">No open items returned.</p>}

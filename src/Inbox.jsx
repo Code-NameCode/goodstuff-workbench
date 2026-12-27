@@ -19,6 +19,7 @@ export default function Inbox({state,api,projectId,openItem,reply,fail}){
  function changeTab(value){T(value);select(null);M(false);}
  async function action(item,act){B(true);try{await api('inbox/action','POST',{id:item.id,action:act});select(null);M(false);}catch(e){fail(e);}finally{B(false);}}
  async function markAll(){const ids=items.filter(unreadInboxUpdate).map(i=>i.id);B(true);try{for(let n=0;n<ids.length;n+=100)await api('inbox/action','POST',{action:'read-updates',ids:ids.slice(n,n+100)});M(false);select(null);}catch(e){fail(e);}finally{B(false);}}
+ async function markReviewsSeen(){const ids=all.filter(item=>needsInboxReview(item)&&!item.seenAt).map(item=>item.id);B(true);try{for(let n=0;n<ids.length;n+=100)await api('inbox/action','POST',{action:'see-reviews',ids:ids.slice(n,n+100)});}catch(e){fail(e);}finally{B(false);}}
  async function scan(){if(!projectId)return;B(true);try{await api('inbox/scan','POST',{projectId});}catch(e){fail(e);}finally{B(false);}}
  const projectName=id=>state.projects.find(p=>p.id===id)?.name||'Project';
  const refs=current?(current.referenceIds||[]).map(id=>state.references?.find(r=>r.id===id)).filter(Boolean):[];
@@ -35,8 +36,9 @@ export default function Inbox({state,api,projectId,openItem,reply,fail}){
    <section className="inbox-list-pane" aria-label="Inbox items">
     <label className="inbox-search"><Search size={15}/><input placeholder="Search inbox" value={query} onChange={e=>Q(e.target.value)}/></label>
     {tab==='updates'&&items.length>0&&<button className="inbox-mark-all" disabled={busy} onClick={()=>void markAll()}><CheckCheck size={15}/> Mark visible updates read</button>}
+    {tab==='review'&&all.some(item=>needsInboxReview(item)&&!item.seenAt)&&<button className="inbox-mark-all" disabled={busy} onClick={()=>void markReviewsSeen()}><CheckCheck size={15}/> Mark all as seen</button>}
     {!items.length?<div className="inbox-empty"><InboxIcon size={27}/><h2>{query?'No matches':tab==='review'?'You’re all caught up':tab==='updates'?'No unread updates':'No history yet'}</h2><p className="sub">{tab==='review'?'Items requiring a decision will appear here.':'Activity will appear here as your workspace changes.'}</p></div>:
-     items.map(i=>{const Icon=icons[i.kind]||Activity;return <button key={i.id} className={'inbox-row '+(current?.id===i.id?'selected':'')} onClick={()=>{select(i.id);M(true);}}>
+     items.map(i=>{const Icon=icons[i.kind]||Activity;return <button key={i.id} className={'inbox-row '+(current?.id===i.id?'selected':'')+(i.seenAt?' seen':'')} onClick={()=>{select(i.id);M(true);}}>
       <span className="inbox-row-icon"><Icon size={17}/></span><span className="inbox-row-text"><b>{i.title}</b><small>{projectName(i.projectId)} · {labels[i.kind]||'Activity'}</small></span><time>{date(i.created)}</time>
      </button>;})}
    </section>

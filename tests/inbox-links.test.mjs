@@ -18,6 +18,11 @@ test('inbox separates old notifications from decisions and reads updates in bulk
  assert.equal(changes,1);assert.deepEqual(inboxCounts(db.inbox),{review:2,updates:0});
  assert(needsInboxReview(db.inbox[2]));assert(!unreadInboxUpdate(db.inbox[0]));
  assert.throws(()=>ws.decide('b','approve'));
+ ws.markReviewsSeen(['c','d']);
+ assert.deepEqual(inboxCounts(db.inbox),{review:0,updates:0});
+ assert(needsInboxReview(db.inbox[2]));
+ ws.decide('c','reopen');
+ assert.deepEqual(inboxCounts(db.inbox),{review:1,updates:0});
 });
 
 test('arbitrary links carry source text and report failures',async()=>{

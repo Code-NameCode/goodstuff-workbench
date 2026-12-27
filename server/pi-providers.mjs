@@ -9,6 +9,7 @@ export const providerPresets=[
  {id:'google',name:'Google',api:'google-generative-ai',baseUrl:'https://generativelanguage.googleapis.com/v1beta'},
  {id:'mistral',name:'Mistral',api:'openai-completions',baseUrl:'https://api.mistral.ai/v1'},
  {id:'zai',name:'Z.ai',api:'openai-completions',baseUrl:'https://api.z.ai/api/paas/v4'},
+ {id:'zai-coding',name:'Z.ai Coding Plan',api:'openai-completions',baseUrl:'https://api.z.ai/api/coding/paas/v4'},
  {id:'opencode',name:'OpenCode',api:'openai-completions',baseUrl:'https://opencode.ai/zen/v1'},
  {id:'opencode-go',name:'OpenCode Go',api:'openai-completions',baseUrl:openCodeGoBase},
  {id:'ollama',name:'Ollama',api:'openai-completions',baseUrl:'http://localhost:11434/v1'},

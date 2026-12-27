@@ -23,6 +23,8 @@ export default function ModelSelector({agent,agents,model,models,changeAgent,cha
   const entry=key(id);
   const next=favorites.includes(entry)?favorites.filter(item=>item!==entry):[...favorites,entry];
   setFavorites(next);localStorage.setItem('wb-model-favorites',JSON.stringify(next));
+  if(next.includes(entry))localStorage.setItem('wb-model-favorite-tab-'+agent,'true');
+  else if(!next.some(item=>item.startsWith(agent+':')))localStorage.removeItem('wb-model-favorite-tab-'+agent);
  }
  useEffect(()=>{
   if(!open)return;
@@ -31,9 +33,13 @@ export default function ModelSelector({agent,agents,model,models,changeAgent,cha
   document.addEventListener('pointerdown',outside);document.addEventListener('keydown',escape);
   return ()=>{document.removeEventListener('pointerdown',outside);document.removeEventListener('keydown',escape);};
  },[open]);
- function pick(id){changeModel(id);setOpen(false);if(id!=='__custom')trigger.current?.focus();}
+ function pick(id){
+  if(id&&favorites.includes(key(id)))localStorage.setItem('wb-model-favorite-tab-'+agent,'true');
+  else if(id)localStorage.removeItem('wb-model-favorite-tab-'+agent);
+  changeModel(id);setOpen(false);if(id!=='__custom')trigger.current?.focus();
+ }
  return <div className="composer-picker model-picker runtime-picker" ref={root}>
-  <button ref={trigger} className="picker-trigger" aria-label="Model and agent" aria-haspopup="dialog" aria-expanded={open} title={label} onClick={()=>{setQuery('');setFilter('all');setOpen(value=>!value);}}><span>{label}</span>{agent==='codex'&&effort&&<span className="effort-indicator">{effort}</span>}<ChevronDown size={12}/></button>
+  <button ref={trigger} className="picker-trigger" aria-label="Model and agent" aria-haspopup="dialog" aria-expanded={open} title={label} onClick={()=>{setQuery('');setFilter((model&&favorites.includes(key(model)))||(localStorage.getItem('wb-model-favorite-tab-'+agent)==='true'&&favorites.some(item=>item.startsWith(agent+':')))?'favorites':'all');setOpen(value=>!value);}}><span>{label}</span>{agent==='codex'&&effort&&<span className="effort-indicator">{effort}</span>}<ChevronDown size={12}/></button>
   {open&&<div className="model-dialog" role="dialog" aria-label="Choose agent and model">
    <div className="model-search"><Search size={15}/><input autoFocus aria-label="Search models" placeholder="Search models" value={query} onChange={event=>setQuery(event.target.value)}/><select aria-label="Agent runtime" disabled={!canChangeAgent} value={agent} onChange={event=>{changeAgent(event.target.value);setFilter('all');}}>{agents.map(item=><option key={item.id} value={item.id}>{item.name}{item.installed?'':' (unavailable)'}</option>)}</select></div>
    <div className="model-browser">

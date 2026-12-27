@@ -49,6 +49,7 @@
 .folder-entries button{display:flex;align-items:center;gap:8px;text-align:left;padding:7px;border-radius:5px;overflow-wrap:anywhere}
 .folder-entries p,.folder-browser p{font-size:calc(12px * var(--font-scale, 1));color:var(--muted)}
 .project-form-error{color:#ffc2ad;font-size:calc(13px * var(--font-scale, 1))}
+.project-logo-preview{width:56px;height:56px;object-fit:cover;border-radius:8px;border:1px solid var(--line)}
 .overview-feedback{padding:8px 11px;border-radius:7px;background:var(--raised);font-size:calc(13px * var(--font-scale, 1))}
 .overview-feedback[role=alert]{color:#ffc2ad}
 .overview-pre{margin:0;padding:12px;font-family:ui-monospace,monospace;font-size:calc(13px * var(--font-scale, 1));white-space:pre-wrap;overflow-wrap:anywhere}

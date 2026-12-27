@@ -1,8 +1,11 @@
 import {readChatStream} from './stream.js';
 import {discoverProviderModels,openCodeGoBase,validModelId,maxProviderModels} from '../server/provider-models.mjs';
+import {androidProviderFetch} from './android-fetch.js';
 
 export const presets=[
  {id:'openrouter',name:'OpenRouter',base:'https://openrouter.ai/api/v1'},
+ {id:'zai-coding',name:'Z.ai Coding Plan',base:'https://api.z.ai/api/coding/paas/v4'},
+ {id:'zai',name:'Z.ai',base:'https://api.z.ai/api/paas/v4'},
  {id:'openai',name:'OpenAI',base:'https://api.openai.com/v1'},
  {id:'anthropic',name:'Anthropic',base:'https://api.anthropic.com/v1'},
  {id:'google',name:'Google Gemini',base:'https://generativelanguage.googleapis.com/v1beta/openai'},
@@ -73,7 +76,7 @@ function headersFor({provider,key}){
 
 export async function listModels(connection){
  if(connection.provider==='opencode-go'){
-  const models=await discoverProviderModels({baseUrl:connection.base,api:connection.api,apiKey:connection.key,headers:connection.headers});
+  const models=await discoverProviderModels({baseUrl:connection.base,api:connection.api,apiKey:connection.key,headers:connection.headers},androidProviderFetch);
   return models.map(m=>m.id);
  }
  const signal=AbortSignal.timeout(12000);
@@ -95,7 +98,7 @@ export async function discoverDraftModels(form,existing){
   try{headers=JSON.parse(form.headers);}catch{throw Error('Custom headers must be a JSON object.');}
   if(!headers||Array.isArray(headers)||typeof headers!=='object'||Object.entries(headers).some(([k,v])=>!/^[A-Za-z0-9-]+$/.test(k)||typeof v!=='string'||/[\r\n]/.test(v)||['authorization','x-api-key','host','content-length'].includes(k.toLowerCase())))throw Error('Invalid custom headers.');
  }
- const models=await discoverProviderModels({baseUrl:base,api:form.api,apiKey:key,headers});
+ const models=await discoverProviderModels({baseUrl:base,api:form.api,apiKey:key,headers},androidProviderFetch);
  return models.map(m=>m.id);
 }
 
