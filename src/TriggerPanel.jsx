@@ -2,7 +2,7 @@ import React,{useEffect,useState} from 'react';
 import {Plus,Clock,Folder,Webhook,Mail,Play,Pause,Trash2,RefreshCw,Copy,Activity,Square,Check,AlertCircle} from 'lucide-react';
 const types=[['cron','Cron schedule',Clock],['file','File watcher',Folder],['webhook','Webhook',Webhook],['email','Incoming email',Mail]];
 export function TriggerForm({projects,agents,projectId,api,submit,close,fail}){
- const [name,N]=useState(''),[pid,P]=useState(projectId||projects[0]?.id||''),[agent,A]=useState('codex'),[type,T]=useState('cron'),[skill,K]=useState(''),[skills,S]=useState([]),[prompt,M]=useState(''),[mode,B]=useState('plan'),[config,C]=useState({expression:'0 9 * * 1-5',path:'',pattern:'*.pdf',from:'',subject:'',query:''}),[busy,L]=useState(false);
+ const [name,N]=useState(''),[pid,P]=useState(projectId||projects[0]?.id||''),[agent,A]=useState('pi'),[type,T]=useState('cron'),[skill,K]=useState(''),[skills,S]=useState([]),[prompt,M]=useState(''),[mode,B]=useState('plan'),[config,C]=useState({expression:'0 9 * * 1-5',path:'',pattern:'*.pdf',from:'',subject:'',query:''}),[busy,L]=useState(false);
  useEffect(()=>{let live=true;K('');if(pid)api('composer/context?automation=1&project='+encodeURIComponent(pid)).then(d=>{if(live){S(d.skills);K(d.skills[0]?.name||'')}}).catch(fail);return()=>{live=false}},[pid]);
  const field=(key,value)=>C(c=>({...c,[key]:value}));
  async function save(e){e.preventDefault();L(true);try{await submit({name,projectId:pid,agent,type,skill,prompt,mode,config})}catch(e){fail(e)}finally{L(false)}}

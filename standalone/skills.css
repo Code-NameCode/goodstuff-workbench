@@ -1,0 +1,14 @@
+.skills-settings{display:grid;gap:12px;max-width:760px}
+.skills-heading,.skill-manager-row,.skill-buttons{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.skills-heading{justify-content:space-between}
+.skill-manager-row,.skill-editor{padding:12px;border:1px solid var(--line);border-radius:8px;background:var(--panel)}
+.skill-manager-row>div:first-of-type{flex:1;min-width:130px;overflow-wrap:anywhere}
+.skill-manager-row p,.skills-settings .sub{margin:4px 0 0;color:var(--muted)}
+.skills-list{display:grid;gap:8px;list-style:none;margin:0;padding:0}
+.skill-editor,.skill-instructions{display:grid;gap:8px}
+.skill-editor label{display:grid;gap:4px}
+.skill-editor :is(input:not([type=checkbox]),textarea){width:100%;padding:9px;color:var(--text);background:var(--bg);border:1px solid var(--line);border-radius:6px;font:inherit}
+.skill-editor textarea{resize:vertical;min-height:110px}
+.skill-check,.skill-editor .skill-check{display:flex;align-items:center;gap:5px}
+.skills-settings :is(.primary,.secondary){padding:7px 10px;border:1px solid var(--line);border-radius:7px;min-height:36px}
+.skills-settings .primary{background:var(--accent);color:var(--bg)}

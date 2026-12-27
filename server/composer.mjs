@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import {spawn} from 'node:child_process';
-export const validModel=m=>typeof m==='string'&&m.length<=120&&/^[a-zA-Z0-9][a-zA-Z0-9._:/-]*$/.test(m);
+export const validModel=m=>typeof m==='string'&&m.length<=260&&/^[a-zA-Z0-9][a-zA-Z0-9._:/-]*$/.test(m);
 const ignored=new Set(['.git','node_modules','dist','build','.next','.venv','venv','.ssh','.cache','coverage','release']);
 function inside(root,file){try{const r=fs.realpathSync(root),f=fs.realpathSync(file);return f===r||f.startsWith(r+path.sep);}catch{return false;}}
 export function projectFiles(root,query=''){

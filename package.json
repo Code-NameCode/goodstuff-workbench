@@ -1,13 +1,15 @@
 {
   "name": "workbench-agent-workspace",
   "version": "0.4.0",
-  "description": "",
+  "description": "Goodstuff Work coding workspace",
   "main": "desktop/main.cjs",
   "scripts": {
     "dev": "concurrently -k \"node server/index.mjs\" \"vite --host 127.0.0.1\"",
     "start": "node server/index.mjs",
     "build": "vite build && npm run build:standalone",
     "build:standalone": "vite build --config vite.standalone.config.js",
+    "build:windows": "npm run build && electron-builder --win nsis --config.npmRebuild=false --config.electronDist=node_modules/electron/dist",
+    "build:android": "npm run build:standalone && cd android && gradlew.bat assembleDebug",
     "desktop": "electron .",
     "test": "node --test tests/*.test.mjs",
     "package": "npm run build && electron-builder",
@@ -20,13 +22,14 @@
   "license": "ISC",
   "type": "module",
   "dependencies": {
+    "@earendil-works/pi-agent-core": "^1.12.0",
+    "@earendil-works/pi-ai": "^1.12.0",
+    "@earendil-works/pi-coding-agent": "^1.12.0",
     "@vitejs/plugin-react": "^6.4.0",
     "@xterm/addon-fit": "^0.11.0",
     "@xterm/xterm": "^6.0.0",
     "concurrently": "^10.1.0",
     "dompurify": "^3.5.2",
-    "electron": "^45.8.2",
-    "electron-builder": "^26.18.0",
     "github-markdown-css": "^5.9.0",
     "lucide-react": "^1.96.0",
     "mammoth": "^1.13.1",
@@ -37,6 +40,7 @@
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "read-excel-file": "^9.3.32",
+    "typebox": "^1.1.24",
     "typescript": "^7.1.2",
     "vite": "^8.4.6",
     "ws": "^8.23.4"
@@ -46,13 +50,15 @@
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
     "@types/ws": "^8.18.2",
+    "electron": "^45.8.2",
+    "electron-builder": "^26.18.0",
     "playwright-core": "^1.66.1",
     "vitest": "^5.1.2"
   },
   "private": true,
   "build": {
     "appId": "local.workbench.agent",
-    "productName": "Workbench",
+    "productName": "Goodstuff-Work",
     "icon": "public/icon-512.png",
     "files": [
       "dist/**",

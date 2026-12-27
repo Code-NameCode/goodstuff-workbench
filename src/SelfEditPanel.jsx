@@ -1,18 +1,25 @@
 import React,{useEffect,useState} from 'react';
-import {Code2,CheckCircle2,AlertTriangle,RefreshCw,RotateCcw,ArrowUpRight,FileCode,Shield,Play,Check,X} from 'lucide-react';
+import {Code2,CheckCircle2,AlertTriangle,RefreshCw,RotateCcw,ArrowUpRight,FileCode,Shield,Play,Check,X,FolderOpen} from 'lucide-react';
 const labels={disabled:'Not enabled',idle:'Ready',building:'Building',ready:'Ready for review',applied:'Live',rejected:'Rejected',failed:'Build failed','rolled-back':'Restored'};
 export default function SelfEditPanel({api,state,begin,fail,flushEdits}){
  const [info,I]=useState(null),[working,W]=useState(false),[preview,P]=useState(null),[confirmation,C]=useState(null);
+ const [source,setSource]=useState('');
  const s=state.selfEdit||{};
  useEffect(()=>{let live=true;api('self/status').then(v=>{if(live)I(v)}).catch(fail);return()=>{live=false};},[s.status,s.projectId,s.active,state.sessions?.some(x=>x.projectId===s.projectId&&x.status==='running')]);
+ useEffect(()=>{if(info?.sourcePath)setSource(info.sourcePath);},[info?.sourcePath]);
  const candidate=s.candidate?.status==='ready'&&s.candidate,runBusy=state.sessions?.some(x=>x.projectId===s.projectId&&x.status==='running');
  const blocked=working||s.status==='building'||runBusy;
  async function action(route,body={},prompt){if(prompt){C({route,body,prompt});return;}C(null);W(true);try{if(route==='build')await flushEdits();I(await api('self/'+route,'POST',body));P(null);if(!import.meta.env.DEV&&['apply','rollback'].includes(route)){sessionStorage.setItem('wb-reload-page','Self edit');location.reload();}}catch(e){fail(e)}finally{W(false)}}
  async function show(f){try{P({...f,...await api('self/diff?id='+encodeURIComponent(candidate.id)+'&path='+encodeURIComponent(f.path))});}catch(e){fail(e)}}
+ async function browseSource(){try{const folder=await window.workbenchDesktop?.chooseProjectFolder?.(source);if(folder)setSource(folder);}catch(e){fail(e);}}
+ async function saveSource(event){event.preventDefault();W(true);try{I(await api('self/source','POST',{path:source}));}catch(e){fail(e);}finally{W(false);}}
  return <div className="page-pad self-page">
   <div className="page-heading self-heading"><div><h1>Self edit</h1><p className="sub">Use an agent to change Workbench itself.</p></div><span className={'status-pill '+(s.status==='ready'?'approved':s.status==='failed'?'rejected':'pending')}><i className={'dot '+(s.status==='building'?'running':s.active?'ok':'')}/>{labels[s.status]||'Loading'}</span></div>
   <section className="self-intro"><div className="self-intro-icon"><Code2 size={25}/></div><div><h2>Make this workspace yours</h2><p>Describe a layout, theme or component change to an installed agent. Its edits are compiled separately, then reviewed here before going live.</p></div><button className="primary" disabled={!info||!info.available||info.safeMode||blocked} onClick={begin}><Play size={15}/> {s.projectId?'Edit with agent':'Enable & edit'}</button></section>
-  {info&&!info.available&&<p className="self-warning"><AlertTriangle size={17}/> Self editing needs the Workbench source and installed dependencies. Set WORKBENCH_SELF_SOURCE to the source checkout, run npm install there, and restart Workbench.</p>}
+  <p className="sub self-steps">Select a Workbench source checkout, then choose Enable & edit. Describe your change in the new session. A successful build appears here for review and activation.</p>
+  {info&&!info.available&&<p className="self-warning"><AlertTriangle size={17}/> Select the Workbench source folder below. It needs src/main.jsx, package.json and dependencies installed with npm install.</p>}
+  {info&&!info.sourceLocked&&<details className="self-source" open={!info.available||undefined}><summary>Workbench source folder</summary><form onSubmit={saveSource}><label>Source checkout<input required value={source} onChange={event=>setSource(event.target.value)} placeholder="Absolute path to Workbench source"/></label><div className="self-actions">{window.workbenchDesktop?.chooseProjectFolder&&<button type="button" className="secondary" disabled={blocked} onClick={browseSource}><FolderOpen size={15}/> Browse</button>}<button className="secondary" disabled={blocked||!source.trim()}>Save source folder</button></div></form></details>}
+  {info?.sourceLocked&&<p className="sub">Source folder is configured through WORKBENCH_SELF_SOURCE.</p>}
   {import.meta.env.DEV&&<p className="self-warning"><AlertTriangle size={17}/> Open the production app on port 4317 to activate and preview validated changes. Vite development mode serves the original checkout.</p>}
   {info?.safeMode&&<p className="self-warning"><Shield size={17}/> Safe mode is active. Restart without WORKBENCH_SAFE_MODE to activate custom interfaces.</p>}
   <div className="self-status-grid"><div><small>Running interface</small><b>{s.active?'Custom release':'Bundled interface'}</b><span>{s.active?.slice(0,8)||'Original build'}</span></div><div><small>Editable workspace</small><b>{s.projectId?'Enabled':'Not enabled'}</b><span>{s.projectId?'Frontend source copy':'Enable to start'}</span></div><div><small>Activation policy</small><b>Review required</b><span>Explicit approval</span></div></div>

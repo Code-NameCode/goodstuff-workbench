@@ -6,7 +6,15 @@ import './composer.css';
 import './interface.css';
 import ChatFilePreview,{ChatFileCards} from './ChatFilePreview.jsx';
 import MessageActions from './MessageActions.jsx';
+import AgentActivity,{AgentSpinner,AgentActivityPanel,groupActivityParts} from './AgentActivity.jsx';
+import MessageClamp from './MessageClamp.jsx';
+import ChatHistory from './ChatHistory.jsx';
+import StreamingText from './StreamingText.jsx';
+import MessageTime from './MessageTime.jsx';
 import ProfilePhoto from './ProfilePhoto.jsx';
+import ThemeSettings from './ThemeSettings.jsx';
+import {useThemes} from './useThemes.js';
+import ConnectionsPanel from './ConnectionsPanel.jsx';
 import ModelSelector from './ModelSelector.jsx';
 import {MessageMarkdown} from './DocumentPreview.jsx';
 import GitHubPage from './GitHubPage.jsx';
@@ -14,6 +22,8 @@ import {OfficePreview,TextPreview,isRenderableText} from './DocumentPreview.jsx'
 import FileOpenActions from './FileOpenActions.jsx';
 import ProjectPreviewActions from './ProjectPreviewActions.jsx';
 import ProjectOverview from './ProjectOverview.jsx';
+import ProjectForm from './ProjectForm.jsx';
+import ComposerProjectSelector from './ComposerProjectSelector.jsx';
 import {attachmentTypes,readUploads} from './uploads.js';
 import {ProviderSettings} from './ProviderSettings.jsx';
 import SkillsSettings,{SkillProposal} from './SkillsSettings.jsx';
@@ -21,9 +31,11 @@ import './workspace.css';
 import Terminal from './Terminal.jsx';
 import {ComposerInput} from './ComposerInput.jsx';
 import ArtifactPanel from './ArtifactPanel.jsx';
+import DeviceViewport,{ViewportSelector} from './DeviceViewport.jsx';
 import {useLiveDocument} from './useLiveDocument.jsx';
 import TriggerPanel,{TriggerForm,WebhookSecret} from './TriggerPanel.jsx';
 import InboxView from './Inbox.jsx';
+import {inboxCounts} from '../server/inbox-types.mjs';
 import SelfEditPanel from './SelfEditPanel.jsx';
 import EmailPanel from './EmailPanel.jsx';
 import CommandPalette from './CommandPalette.jsx';
@@ -72,6 +84,7 @@ function browserHomeUrl(raw){
 }
 function App(){
  useEffect(finishStartup,[]);
+ const themeSettings=useThemes();
  const [state,setState]=useState({projects:[],sessions:[],agents:[],schedules:[]});
  const [sidebarSections,setSidebarSections]=useState(()=>getStored('wb-sidebar-sections',{projects:true,recent:true}));
  function toggleSidebarSection(section){setSidebarSections(current=>{const next={...current,[section]:!current[section]};localStorage.setItem('wb-sidebar-sections',JSON.stringify(next));return next;});}
@@ -84,6 +97,13 @@ function App(){
  const [left,setLeft]=useState(()=>getStored('wb-left',true)),[right,setRight]=useState(()=>getStored('wb-right',false)),[full,setFull]=useState(false);
  const [width,setWidth]=useState(()=>getStored('wb-width',560));
  const [tabs,setTabs]=useState(()=>getStored('wb-tabs',[])),[active,setActive]=useState(()=>getStored('wb-active',null));
+ const shownAgentBrowser=useRef(null);
+ useEffect(()=>{
+  const tab=tabs.findLast(t=>t.type==='browser'&&t.sessionId===sessionId);
+  if(!tab){shownAgentBrowser.current=null;return;}
+  if(shownAgentBrowser.current===tab.id)return;
+  shownAgentBrowser.current=tab.id;setActive(tab.id);setRight(true);setFull(false);setMobileDock(window.innerWidth<=900);
+ },[sessionId,tabs]);
  const [phone,setPhone]=useState(()=>window.innerWidth<=900);
  const [mobileNav,setMobileNav]=useState(false),[mobileDock,setMobileDock]=useState(false);
  useEffect(()=>{const resize=()=>{const small=window.innerWidth<=900;setPhone(small);if(!small){setMobileNav(false);setMobileDock(false);}};window.addEventListener('resize',resize);return()=>window.removeEventListener('resize',resize);},[]);
@@ -91,15 +111,15 @@ function App(){
  const [previewFile,setPreviewFile]=useState(null);
  const [fullscreenArtifact,setFullscreenArtifact]=useState(null);
  const [modal,setModal]=useState(''),[menu,setMenu]=useState(false),[collapsed,setCollapsed]=useState({});
- const [draft,setDraft]=useState(''),[agent,setAgent]=useState('codex'),[busy,setBusy]=useState(false),[search,setSearch]=useState('');
- const [model,setModel]=useState(()=>getStored('wb-models',{}).codex||''),[mode,setMode]=useState('build');
+ const [draft,setDraft]=useState(''),[agent,setAgent]=useState('pi'),[busy,setBusy]=useState(false),[search,setSearch]=useState('');
+ const [model,setModel]=useState(()=>getStored('wb-models',{}).pi||''),[mode,setMode]=useState('build');
+ const [providerRevision,setProviderRevision]=useState(0);
  const [effort,setEffort]=useState(()=>getStored('wb-codex-effort',''));
  function changeEffort(value){setEffort(value);localStorage.setItem('wb-codex-effort',JSON.stringify(value));}
  const [models,setModels]=useState([]),[customModel,setCustomModel]=useState('');
  const composerRef=useRef(null);
  const messagesRef=useRef(null);
- const followMessages=useRef(true);
- const resumeScroll=useRef(null);
+ const scrollPositions=useRef(new Map());
  const [toolsOpen,setToolsOpen]=useState(false);
  const [editingProject,setEditingProject]=useState(null);
  const [settingsSection,setSettingsSection]=useState('Profile');
@@ -116,7 +136,7 @@ function App(){
   }catch(error){fail(error);}
  }
  async function deleteProject(project){
-  if(!confirm('Remove '+project.name+' and its Workbench sessions and automations? Its local folder will be kept.'))return;
+  if(!confirm(project.kind==='self'?'Remove '+project.name+' from Goodstuff-Work? Its chats and local folder will be kept.':'Remove '+project.name+' and its Workbench sessions and automations? Its local folder will be kept.'))return;
   try{
    await flushEdits();
    await api('projects','DELETE',{id:project.id});
@@ -140,7 +160,7 @@ function App(){
   setModelPreferences(next);
   localStorage.setItem('wb-model-preferences',JSON.stringify(next));
  }
- useEffect(()=>{let live=true;setModels([]);api('composer/models?agent='+encodeURIComponent(agent)).then(r=>{if(live)setModels(r.models);}).catch(()=>{});return()=>{live=false;};},[agent]);
+ useEffect(()=>{let live=true;setModels([]);api('composer/models?agent='+encodeURIComponent(agent)).then(r=>{if(live){setModels(r.models);if(agent==='pi')setModel(current=>current&&!r.models.some(m=>m.id===current)?'':current);}}).catch(()=>{});return()=>{live=false;};},[agent,providerRevision]);
  function changeAgent(a){setAgent(a);setModel(getStored('wb-models',{})[a]||'');}
  function changeModel(m){if(m==='__custom'){setCustomModel(model);setModal('model');return;}setModel(m);const saved=getStored('wb-models',{});localStorage.setItem('wb-models',JSON.stringify({...saved,[agent]:m}));}
  const [connected,setConnected]=useState(false),[activity,setActivity]=useState({}),[connectionResult,setConnectionResult]=useState(null);
@@ -158,18 +178,12 @@ function App(){
  const chosenProjectId=page==='Session'?session?.projectId:projectId;
  const project=state.projects.find(item=>item.id===chosenProjectId)
   ??(page!=='Session'&&chosenProjectId==null?state.projects[0]:undefined);
- useEffect(()=>{followMessages.current=true;},[sessionId]);
- useEffect(()=>{
-  const element=messagesRef.current;
-  if(!element)return;
-  if(followMessages.current)element.scrollTop=element.scrollHeight;
-  else if(resumeScroll.current?.id===sessionId)element.scrollTop=resumeScroll.current.top;
-  resumeScroll.current=null;
- },[page,session,sessionId]);
+ const currentScope=useRef(null);
+ currentScope.current={projectId:project?.id??null,sessionId};
  const [branch,setBranch]=useState({projectId:null,name:null});
  useEffect(()=>{if(!project?.id)return;let live=true;const update=()=>api('git/branch?project='+encodeURIComponent(project.id)).then(v=>{if(live)setBranch({projectId:project.id,name:v.branch})}).catch(()=>{if(live)setBranch({projectId:project.id,name:null})});update();const timer=setInterval(update,5000);return()=>{live=false;clearInterval(timer)}},[project?.id,session?.status]);
  const branchLabel=branch.projectId===project?.id?(branch.name||'No Git'):'…';
- const pendingCount=(state.inbox||[]).filter(i=>i.status==='pending').length;
+ const pendingCount=inboxCounts(state.inbox||[]).review;
  const fail=e=>{setError(e.message||String(e));setTimeout(()=>setError(''),6000);};
  const refresh=useCallback(()=>api('state').then(s=>{setState(s);setLocked(false);}).catch(e=>{if(e.message==='Access denied')setLocked(true);else setError(e.message);}),[]);
  const send=useCallback(m=>{if(socket.current?.readyState===1)socket.current.send(JSON.stringify(m));},[]);
@@ -178,11 +192,12 @@ function App(){
   refresh();let stopped=false,timer;
   function open(){if(stopped)return;const ws=new WebSocket((location.protocol==='https:'?'wss:':'ws:')+'//'+location.host+'/ws');socket.current=ws;
    ws.onopen=()=>{setConnected(true);refresh();};
-   ws.onmessage=e=>{const m=JSON.parse(e.data);if(m.type==='self.applied'){if(!import.meta.env.DEV){sessionStorage.setItem('wb-reload-page','Self edit');location.reload();}return;}if(m.type==='state')setState(old=>({...old,...m.payload}));if(m.type==='connections')setState(old=>({...old,connections:m.payload}));if(m.type==='activity'||m.type==='runLog')setActivity(a=>({...a,[m.payload.sessionId]:[...(a[m.payload.sessionId]||[]),m.payload].slice(-100)}));for(const fn of listeners.current)fn(m);};
+   ws.onmessage=e=>{const m=JSON.parse(e.data);if(m.type==='browser.agent'){const t=m.payload;setTabs(old=>old.some(x=>x.id===t.id)?old.map(x=>x.id===t.id?{...x,...t}:x):[...old,t]);if(currentScope.current.sessionId===t.sessionId){setActive(t.id);setRight(true);setMobileDock(window.innerWidth<=900);}}if(m.type==='self.applied'){if(!import.meta.env.DEV){sessionStorage.setItem('wb-reload-page','Self edit');location.reload();}return;}if(m.type==='state')setState(old=>({...old,...m.payload}));if(m.type==='agent.output'){const {sessionId,messageIndex,message}=m.payload;setState(old=>({...old,sessions:old.sessions.map(s=>s.id!==sessionId?s:{...s,messages:s.messages.map((item,index)=>index===messageIndex?message:item)})}));}if(m.type==='connections')setState(old=>({...old,connections:m.payload}));if(m.type==='activity'||m.type==='runLog')setActivity(a=>({...a,[m.payload.sessionId]:[...(a[m.payload.sessionId]||[]),m.payload].slice(-100)}));for(const fn of listeners.current)fn(m);};
    ws.onclose=()=>{setConnected(false);if(!stopped)timer=setTimeout(open,2000);};
   }open();return()=>{stopped=true;clearTimeout(timer);socket.current?.close();};
  },[refresh]);
  useEffect(()=>{if(projectId==null&&state.projects[0])setProjectId(state.projects[0].id);},[state.projects,projectId]);
+ useEffect(()=>{if(connected&&projectId&&!state.projects.some(p=>p.id===projectId))setProjectId(null);},[connected,projectId,state.projects]);
  useEffect(()=>{
   const savedTabs=tabs.filter(tab=>!tab.projectPreview);
   const savedActive=savedTabs.some(tab=>tab.id===active)?active:null;
@@ -197,7 +212,6 @@ function App(){
  },[project?.id,state.projects.length]);
  useEffect(()=>{const key=e=>{if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k'){e.preventDefault();setModal('palette');}if(e.key==='Escape'){setPreviewFile(null);setModal('');setMenu(false);}};window.addEventListener('keydown',key);return()=>window.removeEventListener('keydown',key);},[]);
  function go(p){
-  if(page==='Session'&&p!=='Session'&&messagesRef.current)resumeScroll.current={id:sessionId,top:messagesRef.current.scrollTop};
   setPreviewFile(null);setMobileNav(false);setMobileDock(false);setPage(p);setMenu(false);
   if(p==='New session')setSessionId(null);
  }
@@ -208,8 +222,12 @@ function App(){
  }
  function resetComposer(){uploadScope.current++;setDraft('');setSelectedSkills([]);setAttachments([]);setSelectedRefs([]);}
  function newSession(){window.workbenchDesktop?.stopSpeaking?.();window.speechSynthesis?.cancel();setFull(false);setMode('build');resetComposer();go('New session');}
- function selectSession(s){window.workbenchDesktop?.stopSpeaking?.();window.speechSynthesis?.cancel();setPreviewFile(null);if(s.projectId!==project?.id){setRight(false);setFull(false);setMobileDock(false);}setMobileNav(false);setAgent(s.agent);setModel(s.model||'');setEffort(s.effort||'');setMode(s.mode||'build');setProjectId(s.projectId??'');setSessionId(s.id);setPage('Session');resetComposer();}
+ function selectSession(s){window.workbenchDesktop?.stopSpeaking?.();window.speechSynthesis?.cancel();setPreviewFile(null);if(s.projectId!==project?.id){setRight(false);setFull(false);setMobileDock(false);}const browser=tabs.findLast(t=>t.type==='browser'&&t.sessionId===s.id);if(browser){setActive(browser.id);setRight(true);setFull(false);setMobileDock(window.innerWidth<=900);}setMobileNav(false);setAgent(s.agent);setModel(s.model||'');setEffort(s.effort||'');setMode(s.mode||'build');setProjectId(s.projectId??'');setSessionId(s.id);setPage('Session');resetComposer();}
  function addTab(type,options={}){const pid=options.projectId||project?.id;if(!pid)return;const t={id:uid(),type,title:kinds.find(k=>k[0]===type)?.[1]||type,projectId:pid,...options};setTabs(ts=>[...ts,t]);setActive(t.id);setRight(true);setFull(false);setMobileDock(window.innerWidth<=900);setMenu(false);return t;}
+ function openChatBrowser(url){
+  const t={id:uid(),type:'browser',title:'Browser',projectId:project?.id??null,url};
+  setTabs(ts=>[...ts,t]);setActive(t.id);setRight(true);setFull(false);setMobileDock(window.innerWidth<=900);
+ }
  function openWorkspaceTool(type){
   const existing=tabs.find(tab=>tab.type===type&&tab.projectId===project?.id);
   if(existing)switchTab(existing);else addTab(type);
@@ -255,12 +273,13 @@ function App(){
  function drag(e){e.preventDefault();const start=e.clientX,initial=width;const move=ev=>setWidth(Math.max(290,Math.min(window.innerWidth*0.72,initial+start-ev.clientX)));const up=()=>{window.removeEventListener('pointermove',move);window.removeEventListener('pointerup',up);};window.addEventListener('pointermove',move);window.addEventListener('pointerup',up);}
  const visibleSkills=selectedSkills.filter(skill=>skill.projectId===project?.id);
  async function submit(){
+  messagesRef.current?.follow();
   if((!draft.trim()&&!visibleSkills.length)||busy||(page==='Session'&&session?.status==='running'))return;setBusy(true);
   let text=draft,selectedMode=mode;const command=text.match(/^\s*\/(plan|build)(?:\s+|$)/);if(command){selectedMode=command[1];text=text.slice(command[0].length);if(!text.trim()){setMode(selectedMode);setDraft('');setBusy(false);return;}}
   const refIds=selectedRefs.filter(r=>r.projectId===project?.id).map(r=>r.id);
   const prompt=[...visibleSkills.map(skill=>'/'+skill.name),text].filter(Boolean).join(' ');
-  try{await flushEdits();if(page==='Session'&&session){await api('session/action','POST',{id:session.id,action:'send',prompt,model,mode:selectedMode,referenceIds:refIds,uploads:attachments,effort:agent==='codex'?effort:''});}
-   else{const s=await api('sessions','POST',{projectId:project?.id??null,agent,prompt,model,mode:selectedMode,referenceIds:refIds,uploads:attachments,effort:agent==='codex'?effort:''});selectSession(s);}
+  try{await flushEdits();if(page==='Session'&&session){await api('session/action','POST',{id:session.id,action:'send',prompt,model,mode:selectedMode,referenceIds:refIds,uploads:attachments,effort:['codex','pi'].includes(agent)?effort:''});}
+   else{const s=await api('sessions','POST',{projectId:project?.id??null,agent,prompt,model,mode:selectedMode,referenceIds:refIds,uploads:attachments,effort:['codex','pi'].includes(agent)?effort:''});selectSession(s);}
    setDraft('');setSelectedSkills([]);setAttachments([]);setSelectedRefs([]);setMode(selectedMode);await refresh();
   }catch(e){fail(e);}finally{setBusy(false);}
  }
@@ -276,40 +295,39 @@ function App(){
   }catch(error){fail(error);}
  }
  const side=state.sessions.filter(s=>!search||s.title.toLowerCase().includes(search.toLowerCase()));
- const visibleTabs=tabs.filter(t=>t.projectId===project?.id&&kinds.some(([kind])=>kind===t.type));
+ const visibleTabs=tabs.filter(t=>(t.projectId??null)===(project?.id??null)&&kinds.some(([kind])=>kind===t.type)&&(project||t.type==='browser'));
  const pinnedTabs=visibleTabs.filter(t=>t.pinned&&t.id!==active&&!phone&&t.type!=='browser');
  const activeTab=visibleTabs.find(t=>t.id===active);
  const pinActive=()=>{if(activeTab&&activeTab.type!=='browser'&&activeTab.type!=='terminal')setTabs(ts=>ts.map(t=>t.id===active?{...t,pinned:!t.pinned}:t));};
  const compact=()=>{setRight(false);setFull(false);setMobileDock(false);};
  if(locked)return <div className="login-screen"><form onSubmit={async e=>{e.preventDefault();try{await api('login','POST',{token});setToken('');await refresh();}catch(err){fail(err);}}}><h1>Connect to Workbench</h1><p className="sub">Enter the access token configured on your host.</p><input type="password" autoComplete="current-password" required value={token} onChange={e=>setToken(e.target.value)} placeholder="Access token"/><button className="primary">Connect</button>{error&&<p role="alert">{error}</p>}</form></div>;
- return <ReferenceContext.Provider value={bus}>{window.workbenchDesktop?.customTitleBar&&<div className="window-titlebar"><WorkbenchMark size={16}/><span>Goodstuff-Work</span></div>}<div className={'app '+(left?'left-open':'left-closed')+(dockShown&&project?' right-open':' right-closed')+(full&&dockShown&&inChat&&project?' full-panel':'')+(mobileNav?' mobile-sidebar':'')+(mobileDock&&dockShown?' mobile-dock':'')} style={{'--dock-width':width+'px'}}>
+ return <ReferenceContext.Provider value={bus}>{window.workbenchDesktop?.customTitleBar&&<div className="window-titlebar"><WorkbenchMark size={16}/><span>Goodstuff-Work</span></div>}<div className={'app '+(left?'left-open':'left-closed')+(dockShown&&(project||activeTab?.type==='browser')?' right-open':' right-closed')+(full&&dockShown&&inChat&&project?' full-panel':'')+(mobileNav?' mobile-sidebar':'')+(mobileDock&&dockShown?' mobile-dock':'')} style={{'--dock-width':width+'px'}}>
   {left&&<aside className="sidebar">
    <div className="brand"><div className="brand-mark"><WorkbenchMark size={24}/></div><strong>Goodstuff-Work</strong><span className="spacer"/><IconButton icon={PanelLeftClose} label="Collapse sidebar" onClick={()=>{setLeft(false);setMobileNav(false);}}/></div>
    <button className="new-session" onClick={newSession}><Plus size={16}/> New Session</button>
-   <button className="sidebar-search" onClick={()=>setModal('palette')} aria-label="Search workspace"><Search size={16}/><span>Search workspace</span><kbd>{shortcut}</kbd></button>
    <nav className="nav" aria-label="Workspace navigation">
-    {nav.filter(([name])=>['Projects','Inbox'].includes(name)).map(([name,Icon])=><button key={name} aria-current={name===page?'page':undefined} className={name===page?'nav-active':''} onClick={()=>go(name)}><Icon size={15}/>{name}{name==='Inbox'&&pendingCount>0&&<span className="nav-count">{pendingCount}</span>}</button>)}
+    {nav.filter(([name])=>['Projects','Inbox','Self edit'].includes(name)).map(([name,Icon])=><button key={name} aria-current={name===page?'page':undefined} className={name===page?'nav-active':''} onClick={()=>go(name)}><Icon size={15}/>{name}{name==='Inbox'&&pendingCount>0&&<span className="nav-count">{pendingCount}</span>}</button>)}
    </nav>
    <div className="side-scroll"><div className="section-label"><button className="sidebar-section-toggle" aria-expanded={sidebarSections.projects} aria-controls="sidebar-projects" onClick={()=>toggleSidebarSection('projects')} >{sidebarSections.projects?<ChevronDown size={12}/>:<ChevronRight size={12}/>}Projects</button><IconButton icon={Plus} label="Create project" onClick={()=>setModal('project')}/></div>
     <div id="sidebar-projects" hidden={!sidebarSections.projects}>{state.projects.map(p=><div key={p.id}><button className={'project-row '+(project?.id===p.id?'current':'')} onClick={()=>{if(project?.id!==p.id||!['New session','Session'].includes(page)){newSession();setProjectId(p.id);}setCollapsed(c=>({...c,[p.id]:!c[p.id]}));}}><Folder size={16}/><span>{p.name}</span>{state.sessions.some(s=>s.projectId===p.id)&&(collapsed[p.id]?<ChevronRight size={13}/>:<ChevronDown size={13}/>)}</button>
-     {!collapsed[p.id]&&state.sessions.filter(s=>s.projectId===p.id).slice(0,10).map(s=><div className="side-session-item" key={s.id}><button className={'side-session '+(sessionId===s.id?'current':'')} onClick={()=>selectSession(s)}><MessageSquare size={14}/><span>{s.title}</span>{s.status==='running'&&<i className="dot running"/>}</button><IconButton icon={Trash2} label={'Delete session '+s.title} disabled={s.status==='running'} onClick={()=>deleteSession(s)}/></div>)}</div>)}
+     {!collapsed[p.id]&&state.sessions.filter(s=>s.projectId===p.id).slice(0,10).map(s=><div className="side-session-item" key={s.id}><button className={'side-session '+(sessionId===s.id?'current':'')} onClick={()=>selectSession(s)}><MessageSquare size={14}/><span>{s.title}</span>{s.status==='running'&&<span className="sidebar-running" role="status" aria-label="Agent running" title="Agent running"><AgentSpinner/></span>}</button><IconButton icon={Trash2} label={'Delete session '+s.title} disabled={s.status==='running'} onClick={()=>deleteSession(s)}/></div>)}</div>)}
     {!state.projects.length&&<p className="side-note">No projects yet</p>}</div>
     <div className="section-label"><button className="sidebar-section-toggle" aria-expanded={sidebarSections.recent} aria-controls="sidebar-recent" onClick={()=>toggleSidebarSection('recent')}>{sidebarSections.recent?<ChevronDown size={12}/>:<ChevronRight size={12}/>}Recent chats</button></div>
     <div id="sidebar-recent" hidden={!sidebarSections.recent}>
      {[...state.sessions].sort((a,b)=>String(b.updated).localeCompare(String(a.updated))).slice(0,15).map(item=><div className="side-session-item recent-chat" key={item.id}>
-      <button className={'side-session '+(sessionId===item.id?'current':'')} onClick={()=>selectSession(item)} title={item.title}><MessageSquare size={13}/><span>{item.title}</span>{item.status==='running'&&<i className="dot running"/>}</button>
+      <button className={'side-session '+(sessionId===item.id?'current':'')} onClick={()=>selectSession(item)} title={item.title}><MessageSquare size={13}/><span>{item.title}</span>{item.status==='running'&&<span className="sidebar-running" role="status" aria-label="Agent running" title="Agent running"><AgentSpinner/></span>}</button>
       <IconButton icon={Trash2} label={'Delete recent chat '+item.title} disabled={item.status==='running'} onClick={()=>deleteSession(item)}/>
      </div>)}
      {!state.sessions.length&&<p className="side-note">No chats yet</p>}
     </div>
-   </div><div className="side-footer"><div className="workspace-tools"><button className="tools-trigger" aria-expanded={toolsOpen} onClick={()=>setToolsOpen(value=>!value)}><Layers size={15}/><span>Workspace tools</span><ChevronDown size={12}/></button>{toolsOpen&&<nav className="workspace-tool-menu" aria-label="Workspace tools">{nav.filter(([name])=>!['Projects','Inbox'].includes(name)).map(([name,Icon])=><button key={name} onClick={()=>{setToolsOpen(false);go(name);}}><Icon size={15}/>{name}</button>)}</nav>}</div><button aria-label="Open settings" className="profile-row" onClick={()=>go('Settings')}><Avatar photo={profilePhoto}/><span>{profile}</span><i title={connected?'Runtime connected':'Runtime disconnected'} className={'dot '+(connected?'ok':'')}/><Settings size={15}/></button></div>
+   </div><div className="side-footer"><div className="workspace-tools"><button className="tools-trigger" aria-expanded={toolsOpen} onClick={()=>setToolsOpen(value=>!value)}><Layers size={15}/><span>Workspace tools</span><ChevronDown size={12}/></button>{toolsOpen&&<nav className="workspace-tool-menu" aria-label="Workspace tools">{nav.filter(([name])=>!['Projects','Inbox','Self edit'].includes(name)).map(([name,Icon])=><button key={name} onClick={()=>{setToolsOpen(false);go(name);}}><Icon size={15}/>{name}</button>)}</nav>}</div><button aria-label="Open settings" className="profile-row" onClick={()=>go('Settings')}><Avatar photo={profilePhoto}/><span>{profile}</span><i title={connected?'Runtime connected':'Runtime disconnected'} className={'dot '+(connected?'ok':'')}/><Settings size={15}/></button></div>
   </aside>}
   <main className="main">
    <header className="topbar">
     <IconButton icon={sidebarShown?PanelLeftClose:PanelLeftOpen} label={sidebarShown?'Collapse sidebar':'Expand sidebar'} onClick={()=>{if(phone){setLeft(true);setMobileNav(value=>!value);}else setLeft(!left);}}/>
     {!inChat&&<button type="button" className="secondary back-to-chat" onClick={backToChat}><ArrowLeft size={16} aria-hidden="true"/>Back to chat</button>}
     {!left&&inChat&&<IconButton icon={Plus} label="New session" onClick={newSession}/>}
-    <div className="thread-heading"><span className="crumb" title={session?.title}>{page==='Session'?session?.title||'Session':page}</span>{session?.status==='running'&&page==='Session'&&<i className="dot running" title="Running"/>}</div>
+    <div className="thread-heading"><span className="crumb" title={session?.title}>{page==='Session'?session?.title||'Session':page}</span>{session?.status==='running'&&page==='Session'&&<span title="Agent running" aria-label="Agent running"><AgentSpinner/></span>}</div>
     <span className="spacer"/>
     {project&&['New session','Session'].includes(page)&&<div className="thread-tools">
      <IconButton icon={Folder} label="Open Files" active={right&&activeTab?.type==='files'} onClick={()=>openWorkspaceTool('files')}/>
@@ -330,28 +348,36 @@ function App(){
     {(page==='New session'||page==='Session')&&<div className={'chat-page '+(page==='New session'?'fresh':'')}>
      {page==='New session'?<div className="session-intro">
       <h1>What are we working on?</h1>
-     </div>:<div className="messages" ref={messagesRef} onScroll={event=>{const element=event.currentTarget;followMessages.current=element.scrollHeight-element.scrollTop-element.clientHeight<80;}}>
-      {session?.messages.map((message,index)=><article className={'message '+message.role} key={index}>
-       <small>{message.role==='user'?'You':message.role==='system'?'System':state.agents.find(item=>item.id===session.agent)?.name||'Agent'}</small>
-       {(message.text||!message.skillChange)&&<MessageMarkdown text={message.text||'Working…'}/>}
+     </div>:<ChatHistory key={sessionId} ref={messagesRef} sessionKey={sessionId} positions={scrollPositions}>
+      {session?.messages.map((message,index)=><article className={'message '+message.role} key={index}
+       {...(message.role==='user'?{'data-chat-turn':true,'data-chat-label':message.text?.slice(0,100)}:{})}>
+       {message.role!=='user'&&<div className="message-meta"><small>{message.role==='system'?'System':state.agents.find(item=>item.id===session.agent)?.name||'Agent'}</small><MessageTime at={message.at}/></div>}
+       <MessageClamp forceOpen={message.role!=='user'||message.events?.some(event=>event.permissionId&&event.status==='running')}>
+         {message.role==='user'?<div className="user-message-text">{message.text}</div>:message.parts?.length ? groupActivityParts(message.parts,message.events||[]).map((part,partIndex,groups)=>part.type==='text'
+          ? <StreamingText key={part.id} text={part.text} streaming={session.status==='running'&&index===session.messages.length-1&&partIndex===groups.length-1}>{text=><MessageMarkdown text={text} onOpenBrowser={openChatBrowser}/>}</StreamingText>
+          : <AgentActivity key={part.id} events={part.events} streaming={session.status==='running'&&index===session.messages.length-1} followedByText={groups.slice(partIndex+1).some(group=>group.type==='text'&&group.text?.trim())} onPermission={async(permissionId,decision)=>{try{await api('session/action','POST',{id:session.id,action:'permission',permissionId,decision});}catch(e){fail(e);}}}/>)
+          : <><AgentActivity events={message.events}/>{message.text&&<StreamingText text={message.text} streaming={session.status==='running'&&index===session.messages.length-1}>{text=><MessageMarkdown text={text} onOpenBrowser={openChatBrowser}/>}</StreamingText>}</>}
+       </MessageClamp>
+       {message.role==='user'&&<MessageTime at={message.at}/>}
        {message.skillChange&&<SkillProposal key={message.skillChange.id} proposal={message.skillChange} sessionId={session.id} api={api} refresh={refresh} fail={fail}/>}
-       <ChatFileCards files={[...(message.files||[]),...(message.attachments||[]).map(file=>({...file,format:'legacy'})),...(message.expiredAttachments||[]).map(name=>({name,expired:true}))]} onOpen={file=>setPreviewFile({...file,sessionId:session.id})}/>
+         <ChatFileCards sessionId={session.id} files={[...(message.files||[]),...(message.attachments||[]).map(file=>({...file,format:'legacy'})),...(message.expiredAttachments||[]).map(name=>({name,expired:true}))]} onOpen={file=>setPreviewFile({...file,sessionId:session.id})}/>
        {message.referenceIds?.length>0&&<div className="reference-strip">{message.referenceIds.map(id=>state.references?.find(item=>item.id===id)).filter(Boolean).map(reference=><ReferenceChip key={reference.id} reference={reference}/>)}</div>}
-       <MessageActions message={message} title={session.title} fail={fail}/>
+       {!(message.role==='assistant'&&session.status==='running'&&index===session.messages.length-1)&&<MessageActions message={message} title={session.title} fail={fail}/>}
       </article>)}
-     </div>}
+      {session?.status==='running'&&<div className="agent-running" role="status"><AgentSpinner/>Agent is running…</div>}
+     </ChatHistory>}
      {page==='New session'&&<div className="quick-actions" role="group" aria-label="Quick actions">
       {quickActions.map(({label,icon:Icon,prompt})=><button key={label} type="button" onClick={()=>composerRef.current?.insert(prompt)}><Icon size={15} aria-hidden="true"/>{label}</button>)}
      </div>}
      <div className="composer-wrap"><div className={'composer '+(dropActive?'drop-active':'')} onDragOver={e=>{if(e.dataTransfer.types.includes(REF_MIME)){e.preventDefault();setDropActive(true);}}} onDragLeave={e=>{if(!e.currentTarget.contains(e.relatedTarget))setDropActive(false)}} onDrop={receiveDrop}>
-      {page==='New session'&&<div className="composer-project-row"><label><Folder size={14}/><span className="sr-only">Project</span><select aria-label="Project" value={project?.id??''} onChange={event=>{uploadScope.current++;setRight(false);setFull(false);setMobileDock(false);setAttachments([]);setProjectId(event.target.value);}}><option value="">No project</option>{state.projects.map(item=><option key={item.id} value={item.id}>{item.name}</option>)}</select></label></div>}
+      {page==='New session'&&<div className="composer-project-row"><ComposerProjectSelector projects={state.projects} value={project?.id??''} onChange={id=>{uploadScope.current++;setRight(false);setFull(false);setMobileDock(false);setAttachments([]);setSelectedRefs([]);setProjectId(id);}} onCreate={()=>setModal('project')}/></div>}
       {selectedRefs.some(r=>r.projectId===project?.id)&&<div className="reference-strip">{selectedRefs.filter(r=>r.projectId===project?.id).map(r=><ReferenceChip key={r.id} reference={r} remove={()=>setSelectedRefs(rs=>rs.filter(x=>x.id!==r.id))}/>)}</div>}{visibleSkills.length>0&&<div className="skill-strip">{visibleSkills.map(skill=><button key={skill.name} type="button" aria-label={'Remove skill '+skill.name} onClick={()=>setSelectedSkills(current=>current.filter(item=>item!==skill))}><span>/{skill.name}</span><X size={13}/></button>)}</div>}<ComposerInput onSkill={name=>addSkill(name,project?.id)} ref={composerRef} value={draft} onChange={setDraft} projectId={project?.id} placeholder={'Ask '+(state.agents.find(a=>a.id===agent)?.name||'Codex')+' to do anything...'} api={api} onMode={setMode} submit={submit} onReference={r=>r.kind==='pdf-file'?attachFile({projectId:project.id,path:r.path}).catch(fail):attachReference(r)}/>
       {attachments.length>0&&<div className="attachment-list">{attachments.map((a,i)=><button key={i} onClick={()=>setAttachments(x=>x.filter((_,j)=>i!==j))}>{a.name} ×</button>)}</div>}
       <div className="compose-tools">
        <div className="composer-context">
         <IconButton icon={Paperclip} label="Attach file" onClick={()=>fileInput.current?.click()}/><input hidden type="file" multiple accept={attachmentTypes} ref={fileInput} onChange={attach}/>
 
-        <ModelSelector effort={effort} onEffort={changeEffort} agent={agent} agents={state.agents} model={model} models={modelPreferences[agent] ?? models} changeAgent={changeAgent} changeModel={changeModel} canChangeAgent={page==='New session'}/>
+         <ModelSelector effort={effort} onEffort={changeEffort} agent={agent} agents={state.agents} model={model} models={agent==='pi'?models:modelPreferences[agent] ?? models} changeAgent={changeAgent} changeModel={changeModel} canChangeAgent={page==='New session'} onConfigure={()=>{setSettingsSection('Providers');go('Settings');}}/>
        </div>
        <div className="composer-settings">
         <Picker label="Mode" icon={<ListChecks size={14}/>} value={mode} options={[{value:'plan',label:'Plan',detail:'Read-only planning'},{value:'build',label:'Auto-edit',detail:'Build with agent permissions'}]} onChange={setMode}/>
@@ -365,27 +391,25 @@ function App(){
     {page==='Self edit'&&<SelfEditPanel api={api} state={state} begin={beginSelfEdit} fail={fail} flushEdits={flushEdits}/>}
     {page==='Inbox'&&<InboxView state={state} api={api} projectId={project?.id} openItem={openInboxItem} reply={i=>replyInbox(i).catch(fail)} fail={fail}/>}
     {page==='Projects'&&<div className="page-pad projects-page"><div className="page-heading"><div><h1>Projects</h1><p className="sub">Manage local workspaces and their sessions.</p></div><button className="primary" onClick={()=>setModal('project')}><Plus size={16}/> New project</button></div><div className="rows">{state.projects.map(p=><div className="project-card" key={p.id}><FolderOpen size={20}/><div className="project-list-description"><b>{p.name}</b><p title={p.path}>{p.path}</p>{p.description&&<p>{p.description}</p>}</div><div className="project-list-actions"><button className="secondary" aria-label={'Overview for '+p.name} onClick={()=>showOverview(p.id)}>Overview</button><button className="secondary" onClick={()=>{setProjectId(p.id);newSession();}}>New session</button><IconButton icon={FileCode} label={'Edit '+p.name} onClick={()=>{setEditingProject(p);setModal('edit-project');}}/><IconButton icon={Trash2} label={'Delete '+p.name} disabled={p.kind==='self'} onClick={()=>deleteProject(p)}/></div></div>)}</div><div className="section-heading spaced"><h2>All sessions</h2></div><SessionList sessions={state.sessions} state={state} select={selectSession} remove={deleteSession}/></div>}
-    {page==='Project overview'&&(project?<ProjectOverview key={project.id} project={project} sessions={state.sessions.filter(item=>item.projectId===project.id)} api={api} onBack={()=>go('Projects')} onNewSession={newSession} onOpenFile={path=>openFile({projectId:project.id,path})} onSelectSession={selectSession}/>:<div className="page-pad"><button type="button" className="secondary" onClick={()=>go('Projects')}>All projects</button><p className="sub">Project unavailable.</p></div>)}
+    {page==='Project overview'&&(project?<ProjectOverview key={project.id} project={project} sessions={state.sessions.filter(item=>item.projectId===project.id)} api={api} onBack={()=>go('Projects')} onNewSession={newSession} onOpenFile={path=>openFile({projectId:project.id,path})} onSelectSession={selectSession} onViewFiles={()=>addTab('files',{projectId:project.id})} onEdit={()=>{setEditingProject(project);setModal('edit-project');}} onDelete={()=>deleteProject(project)} onProjectChanged={refresh}/>:<div className="page-pad"><button type="button" className="secondary" onClick={()=>go('Projects')}>All projects</button><p className="sub">Project unavailable.</p></div>)}
     {page==='GitHub'&&<GitHubPage projects={state.projects} projectId={project?.id??state.projects[0]?.id} onProject={setProjectId} api={api} refresh={refresh} fail={fail} onAssist={githubAssist}/>}
     {page==='Agents'&&<div className="page-pad"><div className="page-heading"><div><h1>Agents</h1><p className="sub">Runtimes detected on this computer.</p></div><button className="secondary" onClick={async()=>{try{await api('agents/refresh','POST',{});await refresh();}catch(e){fail(e);}}}><RefreshCw size={15}/> Refresh</button></div><div className="rows">{state.agents.map(a=><div className="project-card" key={a.id}><Layers size={20}/><div><b>{a.name}</b><p>{a.executable||a.cmd+' not found on PATH'}</p></div><span className="spacer"/><span className="badge"><i className={'dot '+(a.installed?'ok':'')}/>{a.installed?'Installed':'Not installed'}</span></div>)}</div></div>}
     {page==='Automations'&&<div className="page-pad"><div className="page-heading"><div><h1>Automations</h1><p className="sub">Run skills in the background from scheduled or incoming events.</p></div><button className="secondary" onClick={()=>setModal('schedule')}><Plus size={16}/> Simple schedule</button></div><TriggerPanel state={state} api={api} projectId={project?.id} modal={setModal} openInbox={()=>go('Inbox')} fail={fail}/><div className="section-heading spaced"><h2>Simple schedules</h2></div><div className="rows">{state.schedules.map(s=><div className="project-card" key={s.id}><Clock size={18}/><div><b>{s.name}</b><p>{s.frequency} · {s.enabled?new Date(s.nextRun).toLocaleString():'Paused'}</p></div><span className="spacer"/>{[['run',Play],['toggle',s.enabled?Pause:Play],['delete',Trash2]].map(([a,I])=><IconButton key={a} icon={I} label={a} onClick={()=>{if(a==='delete'&&!confirm('Delete task?'))return;api('schedules/action','POST',{id:s.id,action:a}).then(refresh).catch(fail);}}/>)}</div>)}</div>{!state.schedules.length&&<p className="sub">No tasks have been scheduled.</p>}</div>}
-    {page==='Connections'&&<div className="page-pad"><h1>Connections</h1><p className="sub">Connect your accounts to browse service data.</p><div className="rows">{(state.connections||[]).map(c=><div className="project-card" key={c.id}><Plug size={19}/><div><b>{c.name}</b><p>{c.connected?'Connected · Read access':c.configured?'Ready to connect':'OAuth setup required'}</p></div><span className="spacer"/>
-     {c.connected?<><button className="secondary" onClick={()=>c.id==='gmail'?(setModal('email-browser')):api('connections/read','POST',{id:c.id}).then(data=>{setConnectionResult({name:c.name,data});setModal('connection-data');}).catch(fail)}>Browse</button><button className="secondary" onClick={()=>api('connections/disconnect','POST',{id:c.id}).then(refresh).catch(fail)}>Disconnect</button></>:
-      <button className="secondary" onClick={async()=>{if(!c.configured){setModal('connection-setup');return;}try{const r=await api('connections/connect','POST',{id:c.id});if(window.workbenchDesktop)window.workbenchDesktop.openExternal(r.url);else window.location.assign(r.url);}catch(e){fail(e);}}}>{c.configured?'Connect':'Set up'}</button>}
-    </div>)}</div><p className="sub">Gmail, OneDrive and Canva support read-only access. Configure provider credentials on the host first.</p></div>}
+    {page==='Connections'&&<ConnectionsPanel connections={state.connections||[]} api={api} refresh={refresh}/>}
     {page==='Settings'&&<div className="page-pad settings-page"><h1>Settings</h1>
-     <div className="settings-layout"><nav aria-label="Settings sections">{[['Profile',Settings],['Providers and models',Cpu],['Skills',BookOpen],['Browser',Globe],['Runtime',Activity]].map(([section,Icon])=><button key={section} aria-current={settingsSection===section?'page':undefined} onClick={()=>setSettingsSection(section)}><Icon size={15}/>{section}</button>)}</nav>
+      <div className="settings-layout"><nav aria-label="Settings sections">{[['Profile',Settings],['Appearance',SlidersHorizontal],['Providers',Cpu],['Skills',BookOpen],['Browser',Globe],['Runtime',Activity]].map(([section,Icon])=><button key={section} aria-current={settingsSection===section?'page':undefined} onClick={()=>setSettingsSection(section)}><Icon size={15}/>{section}</button>)}</nav>
      <div className="settings-content">
       {settingsSection==='Profile'&&<section><h2>Profile</h2><ProfilePhoto photo={profilePhoto} onPhoto={updateProfilePhoto} fail={fail}/><label>Display name<input value={profile} maxLength={60} onChange={e=>{setProfile(e.target.value);localStorage.setItem('wb-profile',JSON.stringify(e.target.value));}}/></label></section>}
-      {settingsSection==='Providers and models'&&<ProviderSettings agents={state.agents} api={api} preferences={modelPreferences} onChange={updateModelPreferences}/>}
-      {settingsSection==='Skills'&&<SkillsSettings api={api} fail={fail} onUse={()=>{newSession();addSkill('skills',project?.id);}}/>}
+      {settingsSection==='Appearance'&&<ThemeSettings {...themeSettings} fail={fail}/>}
+      {settingsSection==='Providers'&&<ProviderSettings api={api} onChange={()=>setProviderRevision(v=>v+1)}/>}
+      {settingsSection==='Skills'&&<SkillsSettings api={api} fail={fail} onUse={()=>{newSession();addSkill('skill',project?.id);}}/>}
       {settingsSection==='Browser'&&<BrowserSettings home={browserHome} onSave={url=>{localStorage.setItem('wb-browser-home',JSON.stringify(url));setBrowserHome(url);}}/>}
       {settingsSection==='Runtime'&&<section><h2>Runtime</h2><p className="runtime-status"><i className={'dot '+(connected?'ok':'')}/>{connected?'Connected':'Disconnected'}</p></section>}
      </div></div>
     </div>}
    </div>
   </main>
-  {<aside className="dock" style={{display:dockShown&&project?undefined:"none"}}><div className="resize-handle" onPointerDown={drag}/><div className="dock-bar"><IconButton icon={PanelRightClose} label="Collapse panel" onClick={compact}/><div className="dock-tabs">{visibleTabs.map(t=>{const I=kinds.find(k=>k[0]===t.type)?.[2]||Folder;return <div className={'dock-tab '+(active===t.id?'tab-active':'')} key={t.id}><button className="dock-tab-label" aria-pressed={active===t.id} onClick={()=>setActive(t.id)} title={t.title}><I size={13}/><span>{t.title}</span>{t.pinned&&<Pin size={10}/>}</button><button className="tab-close" aria-label={'Close '+t.title} onClick={()=>closeTab(t)}><X size={11}/></button></div>})}</div><div className="menu-anchor"><IconButton icon={Plus} label="Add panel" onClick={()=>setMenu(!menu)}/>{menu&&<div className="dropdown">{kinds.map(([type,n,I])=><button key={type} onClick={()=>addTab(type)}><I size={15}/>{n}</button>)}</div>}</div><IconButton icon={activeTab?.pinned?PinOff:Pin} label={activeTab?.pinned?'Unpin pane':'Pin pane for pair mode'} onClick={pinActive} disabled={!activeTab||['browser','terminal'].includes(activeTab.type)||phone}/><IconButton icon={full?Minimize2:Maximize2} label={full?'Restore panel':'Expand panel'} onClick={()=>setFull(!full)}/></div>
+  {<aside className="dock" style={{display:dockShown&&(project||activeTab?.type==='browser')?undefined:"none"}}><div className="resize-handle" onPointerDown={drag}/><div className="dock-bar"><IconButton icon={PanelRightClose} label="Collapse panel" onClick={compact}/><div className="dock-tabs">{visibleTabs.map(t=>{const I=kinds.find(k=>k[0]===t.type)?.[2]||Folder;return <div className={'dock-tab '+(active===t.id?'tab-active':'')} key={t.id}><button className="dock-tab-label" aria-pressed={active===t.id} onClick={()=>setActive(t.id)} title={t.title}><I size={13}/><span>{t.title}</span>{t.pinned&&<Pin size={10}/>}</button><button className="tab-close" aria-label={'Close '+t.title} onClick={()=>closeTab(t)}><X size={11}/></button></div>})}</div><div className="menu-anchor"><IconButton icon={Plus} label="Add panel" onClick={()=>setMenu(!menu)}/>{menu&&<div className="dropdown">{kinds.map(([type,n,I])=><button key={type} onClick={()=>addTab(type)}><I size={15}/>{n}</button>)}</div>}</div><IconButton icon={activeTab?.pinned?PinOff:Pin} label={activeTab?.pinned?'Unpin pane':'Pin pane for pair mode'} onClick={pinActive} disabled={!activeTab||['browser','terminal'].includes(activeTab.type)||phone}/><IconButton icon={full?Minimize2:Maximize2} label={full?'Restore panel':'Expand panel'} onClick={()=>setFull(!full)}/></div>
    <div className={'dock-body '+(pinnedTabs.length?'pair-active':'')} >{visibleTabs.map(t=><div key={t.id} className={'tab-body '+(active===t.id?'active-pane':'pinned-pane')} style={{display:active===t.id||pinnedTabs.some(p=>p.id===t.id)?'flex':'none'}}>{pinnedTabs.length>0&&<div className="pair-label"><span>{t.title}</span><span className="spacer"/>{t.pinned&&<button className="icon-btn" aria-label={'Unpin '+t.title} onClick={()=>setTabs(ts=>ts.map(x=>x.id===t.id?{...x,pinned:false}:x))}><PinOff size={13}/></button>}</div>}
     {t.type==='files'&&<FilePanel tab={t} project={project} fail={fail} active={active===t.id&&dockShown&&(!phone||mobileDock||full)} onOpenPreview={url=>openProjectPreview(t.projectId,url)} update={patch=>setTabs(ts=>ts.map(x=>x.id===t.id?{...x,...patch}:x))}/>}
     {t.type==='terminal'&&<Terminal tab={t} projectId={t.projectId} subscribe={subscribe} send={send} visible={active===t.id&&dockShown}/>}
@@ -393,15 +417,15 @@ function App(){
     {t.type==='review'&&<ReviewPanel tab={t} project={project} fail={fail} captured={state.references?.find(r=>r.id===t.referenceId)}/>}
     {['artifacts','pdf'].includes(t.type)&&<ArtifactPanel project={project} tab={t} onlyPdf={t.type==='pdf'} api={api} fail={fail} active={dockShown&&(!phone||mobileDock||full)&&(active===t.id||t.pinned)} setFullscreenArtifact={setFullscreenArtifact} update={patch=>setTabs(ts=>ts.map(x=>x.id===t.id?{...x,...patch}:x))}/>}
     
-    {t.type==='activity'&&<div className="panel-pad pane-scroll"><h2>{t.reviewId?'Run result':'Activity'}</h2>{t.reviewId&&<pre>{state.inbox?.find(i=>i.id===t.reviewId)?.summary}</pre>}{Object.values(activity).flat().length?Object.values(activity).flat().map((a,i)=><pre key={i}>{JSON.stringify(a.event||a.text,null,2)}</pre>):<p className="sub">Agent activity will appear here during a run.</p>}</div>}
+    {t.type==='activity'&&<>{t.reviewId&&<pre>{state.inbox?.find(i=>i.id===t.reviewId)?.summary}</pre>}<AgentActivityPanel sessions={state.sessions.filter(s=>s.projectId===t.projectId)} logs={Object.entries(activity).filter(([id])=>state.sessions.some(s=>s.id===id&&s.projectId===t.projectId)).flatMap(([,items])=>items.filter(item=>item.text))}/></>}
    </div>)}{!visibleTabs.length&&<div className="panel-pad"><p className="sub">Add a panel to open project tools.</p></div>}</div>
   </aside>}
   {error&&<div className="toast" role="alert">{error}<button onClick={()=>setError('')}>×</button></div>}
   {previewFile?.sessionId===session?.id&&previewFile&&<ChatFilePreview key={previewFile.id||previewFile.name} sessionId={session.id} file={previewFile} api={api} fail={fail} close={()=>setPreviewFile(null)}/>}
   {modal==='email-browser'&&<Modal title="Gmail" close={()=>setModal('')}>{project?<EmailPanel project={project} tab={{}} api={api} fail={fail}/>:<p>Select a project first.</p>}</Modal>}
   {modal==='model'&&<Modal title="Enter model ID" close={()=>setModal('')}><form onSubmit={e=>{e.preventDefault();const m=customModel.trim();if(!/^[a-zA-Z0-9][a-zA-Z0-9._:/-]{0,119}$/.test(m)){fail(Error('Enter a valid model ID'));return;}setModel(m);localStorage.setItem('wb-models',JSON.stringify({...getStored('wb-models',{}),[agent]:m}));setModal('');}}><label>Provider model ID<input autoFocus required placeholder="Model name or provider/model" value={customModel} onChange={e=>setCustomModel(e.target.value)}/></label><button className="primary">Use model</button></form></Modal>}
-  {modal==='edit-project'&&editingProject&&<Modal title="Edit project" close={()=>setModal('')}><ProjectForm initial={editingProject} submit={async b=>{try{await api('projects','PATCH',{...b,id:editingProject.id});setModal('');await refresh();}catch(error){fail(error);}}}/></Modal>}
-  {modal==='project'&&<Modal title="Create project" close={()=>setModal('')}><ProjectForm submit={async b=>{try{const p=await api('projects','POST',b);setProjectId(p.id);setModal('');setPage('Projects');refresh();}catch(e){fail(e);}}}/></Modal>}
+  {modal==='edit-project'&&editingProject&&<Modal title="Edit project" close={()=>setModal('')}><ProjectForm api={api} initial={editingProject} submit={async b=>{await api('projects','PATCH',{...b,id:editingProject.id});setModal('');await refresh();}}/></Modal>}
+  {modal==='project'&&<Modal title="Create project" close={()=>setModal('')}><ProjectForm api={api} submit={async b=>{const p=await api('projects','POST',b);setProjectId(p.id);setModal('');if(page!=='New session')setPage('Projects');await refresh();}}/></Modal>}
   {modal==='trigger'&&<Modal title="Create event trigger" close={()=>setModal('')}><TriggerForm projects={state.projects} agents={state.agents} projectId={project?.id} api={api} fail={fail} submit={async b=>{const r=await api('triggers','POST',b);setModal('');go('Automations');if(r.webhookToken){setWebhookSecret(r);setModal('webhook-secret');}refresh();}}/></Modal>}
   {modal==='webhook-secret'&&webhookSecret&&<Modal title="Webhook credentials" close={()=>{setWebhookSecret(null);setModal('')}}><WebhookSecret info={webhookSecret} close={()=>{setWebhookSecret(null);setModal('')}}/></Modal>}
   {modal==='schedule'&&<Modal title="Schedule a task" close={()=>setModal('')}><ScheduleForm projects={state.projects} agents={state.agents} projectId={project?.id} submit={async b=>{try{await api('schedules','POST',b);setModal('');setPage('Automations');refresh();}catch(e){fail(e);}}}/></Modal>}
@@ -412,9 +436,8 @@ function App(){
  </div></ReferenceContext.Provider>;
 }
 function SessionList({sessions,state,select,remove}){return <div className="rows">{sessions.map(s=><div className="session-list-item" key={s.id}><button className="session-row" onClick={()=>select(s)}><MessageSquare size={16}/><span className="session-name">{s.title}<small>{state.projects.find(p=>p.id===s.projectId)?.name}</small></span><span className="row-agent">{state.agents.find(a=>a.id===s.agent)?.name}</span><span className="badge">{s.status}</span><small>{time(s.updated)}</small></button><IconButton icon={Trash2} label={'Delete session '+s.title} disabled={s.status==='running'} onClick={()=>remove(s)}/></div>)}</div>}
-function ProjectForm({submit,initial}){const [name,N]=useState(initial?.name||''),[path,P]=useState(initial?.path||''),[description,D]=useState(initial?.description||''),[githubRepository,setGitHubRepository]=useState(initial?.githubPublishRepo||'');return <form onSubmit={e=>{e.preventDefault();submit({name,path,description,githubRepository});}}><label>Project name<input required value={name} onChange={e=>N(e.target.value)} placeholder="e.g. Website Studio"/></label>{!initial&&<label>Existing folder path <small>Optional</small><input value={path} onChange={e=>P(e.target.value)} placeholder="Leave empty to create a local folder"/></label>}<label>Description<input value={description} onChange={e=>D(e.target.value)}/></label><label>GitHub repository <small>Optional</small><input value={githubRepository} onChange={event=>setGitHubRepository(event.target.value)} placeholder="https://github.com/owner/repository"/></label><button className="primary">{initial?'Save changes':'Create project'}</button></form>}
 function ScheduleForm({projects,agents,projectId,submit}){
- const [name,N]=useState(''),[prompt,T]=useState(''),[project,P]=useState(projectId),[agent,A]=useState('codex'),[frequency,F]=useState('daily'),[date,D]=useState('');
+ const [name,N]=useState(''),[prompt,T]=useState(''),[project,P]=useState(projectId),[agent,A]=useState('pi'),[frequency,F]=useState('daily'),[date,D]=useState('');
  return <form onSubmit={e=>{e.preventDefault();submit({name,prompt,projectId:project,agent,frequency,nextRun:date?new Date(date).toISOString():undefined});}}>
  <label>Task name<input required value={name} onChange={e=>N(e.target.value)}/></label><label>Project<select value={project} onChange={e=>P(e.target.value)}>{projects.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</select></label>
  <label>Agent<select value={agent} onChange={e=>A(e.target.value)}>{agents.map(a=><option key={a.id} value={a.id}>{a.name}</option>)}</select></label>
@@ -461,22 +484,26 @@ function BrowserSettings({home,onSave}){
 function BrowserPanel({tab,home,visible,update,projectId,fail}){
  const refs=useReferences(),[captured,cap]=useState(null);
  const url=tab.url||home;
+ const viewport=tab.viewport||'desktop';
  const interactivePreview=tab.projectPreview&&tab.previewOrigin?.startsWith('http://127.0.0.1:')&&tab.previewOrigin!==location.origin&&url.startsWith(tab.previewOrigin+'/');
  const [address,A]=useState(url);const box=useRef(null);
  const desktop=!!window.workbenchDesktop;
  useEffect(()=>window.workbenchDesktop?.onBrowserReference?.(r=>{if(r.tabId===tab.id){const draft={projectId,kind:'browser',title:r.title||r.url,locator:{tabId:tab.id,url:r.url,selector:r.selector},text:r.text};cap(draft);if(r.attach)refs.publish(draft).catch(()=>{});}}),[tab.id,projectId,refs]);
  async function capture(){try{const r=await window.workbenchDesktop.browserCapture(tab.id);const draft={projectId,kind:'browser',title:r.title||r.url,locator:{tabId:tab.id,url:r.url,selector:r.selector},text:r.text};cap(draft);await refs.publish(draft);}catch(e){alert(e.message)}}
- useEffect(()=>{A(url);if(desktop)window.workbenchDesktop.browserNavigate(tab.id,url);},[desktop,tab.id,url,tab.revision]);
- function navigate(raw){let next=raw.trim();if(!next)return;if(!/^https?:\/\//i.test(next))next=/^[\w.-]+(:\d+)?(\/|$)/.test(next)?'https://'+next:'https://www.google.com/search?q='+encodeURIComponent(next);try{const u=new URL(next);if(!['http:','https:'].includes(u.protocol))return;}catch{return;}A(next);update({url:next});if(desktop&&next===url)window.workbenchDesktop.browserNavigate(tab.id,next);}
+ useEffect(()=>{A(url);if(desktop)window.workbenchDesktop.browserNavigate(tab.id,url,!!tab.agentOwned);},[desktop,tab.id,url,tab.revision,tab.agentOwned]);
+ function navigate(raw){let next=raw.trim();if(!next)return;if(!/^https?:\/\//i.test(next))next=/^[\w.-]+(:\d+)?(\/|$)/.test(next)?'https://'+next:'https://www.google.com/search?q='+encodeURIComponent(next);try{const u=new URL(next);if(!['http:','https:'].includes(u.protocol))return;}catch{return;}A(next);update({url:next,agentOwned:false});if(desktop&&next===url)window.workbenchDesktop.browserNavigate(tab.id,next);}
  useEffect(()=>{if(!desktop)return;const el=box.current;
-  const layout=()=>{const r=el.getBoundingClientRect();window.workbenchDesktop.browserBounds(tab.id,{x:Math.round(r.x),y:Math.round(r.y),width:Math.round(r.width),height:Math.round(r.height)},visible&&r.width>0&&r.height>0);};
+  const layout=()=>{const r=el.getBoundingClientRect();window.workbenchDesktop.browserBounds(tab.id,{x:Math.round(r.x),y:Math.round(r.y),width:Math.round(r.width),height:Math.round(r.height)},visible&&r.width>0&&r.height>0,viewport);};
   const obs=new ResizeObserver(layout);obs.observe(el);window.addEventListener('resize',layout);layout();return()=>{obs.disconnect();window.removeEventListener('resize',layout);window.workbenchDesktop.browserBounds(tab.id,{},false);};
- },[desktop,visible,tab.id,url]);
+ },[desktop,visible,tab.id,url,viewport]);
  return <div className="browser-panel"><form className="browser-toolbar" onSubmit={e=>{e.preventDefault();navigate(address);}}>
  {desktop&&<><IconButton icon={ArrowLeft} label="Back" onClick={()=>window.workbenchDesktop.browserAction(tab.id,'back')}/><IconButton icon={ArrowRight} label="Forward" onClick={()=>window.workbenchDesktop.browserAction(tab.id,'forward')}/></>}
  <input aria-label="Browser address" placeholder="Search or enter URL" value={address} onChange={e=>A(e.target.value)}/><button className="icon-btn" aria-label="Navigate"><ArrowRight size={16}/></button>
  {desktop?<><IconButton icon={ExternalLink} label="Open in browser" onClick={()=>window.workbenchDesktop.browserOpenExternal(tab.id,url).catch(fail)}/><button type="button" className="icon-btn" title="Capture browser selection" aria-label="Capture browser selection" onClick={capture}><AtSign size={16}/></button></>:<a className="icon-btn" href={url} target="_blank" rel="noopener noreferrer" title="Open in browser" aria-label="Open in browser"><ExternalLink size={17} aria-hidden="true"/></a>}</form>{captured&&<div className="browser-capture"><ReferenceButton draft={captured}>Reference selection</ReferenceButton></div>}
- <div className="browser-content" ref={box}>{!desktop&&<iframe key={tab.revision} title="Web preview" src={url} sandbox={'allow-scripts allow-forms allow-popups'+(interactivePreview?' allow-same-origin':'')}/>}</div></div>
+ <div className="browser-viewport-bar"><ViewportSelector value={viewport} onChange={value=>update({viewport:value})}/></div>
+ <DeviceViewport mode={viewport} native={desktop} surfaceRef={box}>
+  <div className="browser-content">{!desktop&&<iframe key={tab.revision} title="Web preview" src={url} sandbox={'allow-scripts allow-forms allow-popups'+(interactivePreview?' allow-same-origin':'')}/>}</div>
+ </DeviceViewport></div>
 }
 function ReviewPanel({project,fail,tab={},captured}){
  const refs=useReferences(),[hunks,H]=useState([]);

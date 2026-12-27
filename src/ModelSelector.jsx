@@ -1,10 +1,11 @@
 import React,{useEffect,useRef,useState} from 'react';
 import {Check,ChevronDown,Search,Star} from 'lucide-react';
 
-export default function ModelSelector({agent,agents,model,models,changeAgent,changeModel,canChangeAgent,effort,onEffort}){
+export default function ModelSelector({agent,agents,model,models,changeAgent,changeModel,canChangeAgent,effort,onEffort,onConfigure}){
  const [open,setOpen]=useState(false);
  const [query,setQuery]=useState('');
  const [filter,setFilter]=useState('all');
+ const [limit,setLimit]=useState(150);
  const [favorites,setFavorites]=useState(()=>{
   try{return JSON.parse(localStorage.getItem('wb-model-favorites')||'[]');}catch{return [];}
  });
@@ -17,6 +18,7 @@ export default function ModelSelector({agent,agents,model,models,changeAgent,cha
  if(model&&!choices.some(item=>item.id===model))choices.push({id:model,label:model});
  const providers=[...new Set(choices.filter(item=>item.id).map(item=>provider(item.id)))];
  const displayed=choices.filter(item=>(filter==='all'||(filter==='favorites'?favorites.includes(key(item.id)):provider(item.id)===filter))&&(item.label+' '+item.id).toLowerCase().includes(query.trim().toLowerCase()));
+ useEffect(()=>{setLimit(150);},[query,filter,agent]);
  function toggleFavorite(id){
   const entry=key(id);
   const next=favorites.includes(entry)?favorites.filter(item=>item!==entry):[...favorites,entry];
@@ -37,14 +39,15 @@ export default function ModelSelector({agent,agents,model,models,changeAgent,cha
    <div className="model-browser">
     <nav aria-label="Model filters"><button aria-pressed={filter==='all'} onClick={()=>setFilter('all')}>All models</button><button aria-pressed={filter==='favorites'} onClick={()=>setFilter('favorites')}><Star size={12}/>Favorites</button>{providers.map(name=><button key={name} aria-pressed={filter===name} title={name} onClick={()=>setFilter(name)}>{name}</button>)}</nav>
     <div className="model-results" aria-label="Models">
-     {displayed.map(item=><div className={'model-result '+(model===item.id?'chosen':'')} key={item.id}>
+     {displayed.slice(0,limit).map(item=><div className={'model-result '+(model===item.id?'chosen':'')} key={item.id}>
       <button className="model-choice" aria-pressed={model===item.id} title={item.id||'Let the agent choose'} onClick={()=>pick(item.id)}><span>{item.label}</span>{model===item.id&&<Check size={13}/>}</button>
       {item.id&&<button className="model-star" aria-label={'Favorite '+item.label} aria-pressed={favorites.includes(key(item.id))} onClick={()=>toggleFavorite(item.id)}><Star size={14} fill={favorites.includes(key(item.id))?'currentColor':'none'}/></button>}
      </div>)}
      {!displayed.length&&<p className="sub">No matching models</p>}
+     {displayed.length>limit&&<button type="button" className="text-btn" onClick={()=>setLimit(n=>n+150)}>Show more models</button>}
     </div>
    </div>
-   <div className="model-footer"><button className="text-btn" onClick={()=>pick('__custom')}>Enter model ID</button>{agent==='codex'&&<label>Effort <select value={effort} onChange={event=>onEffort(event.target.value)}><option value="">Default</option><option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option><option value="xhigh">Extra high</option></select></label>}</div>
+   <div className="model-footer">{agent==='pi'?<button className="text-btn" onClick={()=>{setOpen(false);onConfigure?.();}}>Configure providers</button>:<button className="text-btn" onClick={()=>pick('__custom')}>Enter model ID</button>}{['codex','pi'].includes(agent)&&<label>Effort <select value={effort} onChange={event=>onEffort(event.target.value)}><option value="">Default</option><option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option><option value="xhigh">Extra high</option></select></label>}</div>
   </div>}
  </div>;
 }

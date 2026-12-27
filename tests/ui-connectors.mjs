@@ -1,0 +1,31 @@
+import {_electron as electron} from 'playwright-core';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import assert from 'node:assert/strict';
+const dir=fs.mkdtempSync(path.join(os.tmpdir(),'wb-connect-ui-'));
+let app;
+try{
+ const packaged=process.env.WB_TEST_PACKAGED==='1';
+ app=await electron.launch({executablePath:path.resolve(packaged?'release/win-unpacked/Goodstuff-Work.exe':'node_modules/electron/dist/electron.exe'),args:[...(packaged?[]:[process.cwd()]),'--user-data-dir='+path.join(dir,'electron')],env:{...process.env,WORKBENCH_DATA:dir,WORKBENCH_PORT:'0'}});
+ const page=await app.firstWindow();
+ await page.locator('#startup-splash').waitFor({state:'hidden',timeout:20000});
+ await page.getByRole('button',{name:'Workspace tools'}).click();
+ await page.getByRole('button',{name:'Connections',exact:true}).click();
+ for(const name of ['GitHub','Gmail','Google Drive','Google Calendar','OneDrive','Canva'])await page.getByRole('heading',{name,exact:true}).waitFor();
+ const github=page.locator('.connector-card').filter({has:page.getByRole('heading',{name:'GitHub',exact:true})});
+ await github.getByRole('button',{name:'Connect',exact:true}).click();
+ await github.getByLabel('GitHub personal access token').waitFor();
+ await github.getByRole('button',{name:'Cancel'}).click();
+ const card=page.locator('.connector-card').filter({has:page.getByRole('heading',{name:'Google Drive',exact:true})});
+ await card.getByRole('button',{name:'Configure'}).click();
+ await card.getByLabel('OAuth client ID').fill('test-client');
+ await card.getByLabel(/OAuth client secret/).fill('test-secret');
+ await card.getByRole('button',{name:'Save configuration'}).click();
+ await card.getByText('Ready to connect').waitFor();
+ await card.getByRole('button',{name:'Configure'}).click();
+ assert.equal(await card.getByLabel('OAuth client ID').inputValue(),'test-client');
+ assert.equal(await card.getByLabel(/OAuth client secret/).inputValue(),'');
+ await card.getByRole('button',{name:'Cancel'}).click();
+ console.log('Connector settings UI passed');
+}finally{await app?.close();fs.rmSync(dir,{recursive:true,force:true});}

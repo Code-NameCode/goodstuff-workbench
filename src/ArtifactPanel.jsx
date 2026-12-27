@@ -3,6 +3,7 @@ import {FileText,FileCode,FileBox,RefreshCw,ChevronLeft,ChevronRight,BookOpen,Im
 import {useLiveDocument} from './useLiveDocument.jsx';
 import FileOpenActions from './FileOpenActions.jsx';
 import FullscreenPreview from './FullscreenPreview.jsx';
+import DeviceViewport,{ViewportSelector} from './DeviceViewport.jsx';
 import {OfficePreview,TextPreview,isRenderableText} from './DocumentPreview.jsx';
 import {ReferenceButton,useReferences,selectionDraft,dragReference} from './ReferenceContext.jsx';
 const Editor=lazy(()=>import('./Editor.jsx').then(m=>({default:m.Editor})));
@@ -36,6 +37,7 @@ export default function ArtifactPanel({project,tab,api,fail,update,active,setFul
  const live=useLiveDocument({projectId:project.id,tabId:tab.id,api,fail});
  const doc=live.doc;
  const renderable=isRenderableText(doc?.path);
+ const viewport=tab.viewport||'desktop';
  const onExpandedChange=useCallback(expanded=>{
   setFullscreenArtifact(current=>expanded?tab.id:current===tab.id?null:current);
  },[setFullscreenArtifact,tab.id]);
@@ -47,11 +49,12 @@ export default function ArtifactPanel({project,tab,api,fail,update,active,setFul
  return <div className="file-panel"><div className="panel-heading">{onlyPdf?<FileText size={16}/>:<FileBox size={16}/>}<b>{onlyPdf?'PDF previews':'Artifacts'}</b><span className="spacer"/><button className="icon-btn" aria-label="Refresh artifacts" onClick={list}><RefreshCw size={15}/></button></div>
  <div className="artifact-list">{shown.length?shown.map(a=>{const Icon=kindIcon(a.kind);return <button className={'artifact-row '+(selected===a.path?'active':'')} key={a.path} onClick={()=>open(a.path)}><Icon size={16}/><span>{a.path}<small>{a.kind} · {Math.max(1,Math.round(a.size/1024))} KB</small></span></button>}):<p className="sub panel-pad">No {onlyPdf?'PDFs':'artifacts'} found in this project.</p>}</div>
  {doc?<FullscreenPreview title={doc.path} className="artifact-preview" active={active} onExpandedChange={onExpandedChange} header={control=><div className="artifact-preview-bar">
-  <FileOpenActions target={{projectId:project.id,path:doc.path}} api={api} fail={fail}/><span className="spacer"/>{control}
+  <FileOpenActions target={{projectId:project.id,path:doc.path}} api={api} fail={fail}/>
+  {renderable&&!source&&<ViewportSelector value={viewport} onChange={value=>update({viewport:value})}/>}<span className="spacer"/>{control}
  </div>}>
  {['word','spreadsheet'].includes(doc?.type)?<OfficePreview key={doc.path} doc={doc}/>:doc?.type==='pdf'?<PDFPreview key={doc.path} projectId={project.id} file={doc.path} initialPage={tab.pdfPage} api={api} fail={fail}/>:doc?.type==='image'?<div className="artifact-image"><img alt={doc.path} src={'/api/image?project='+encodeURIComponent(project.id)+'&path='+encodeURIComponent(doc.path)}/></div>:doc?.type==='file'?<div className="editor-section"><div className="panel-heading"><FileCode size={15}/><b>{doc.path}</b><span className="spacer"/>{renderable&&<button type="button" className="secondary preview-toggle" onClick={()=>{setSource(value=>!value);SS(null);}}>{source?'Preview':'Source'}</button>}<ReferenceButton short draft={selectionDraft({projectId:project.id,kind:'artifact',path:doc.path,...(selection||{text:doc.content})})}/>{doc.dirty&&<button className="secondary" onClick={live.save}>Save</button>}{!doc.dirty&&<Check size={14}/>}</div>
  {doc.conflict&&<div className="conflict-banner"><AlertTriangle size={14}/> File changed on disk. <button onClick={live.reload}>Reload (discard draft)</button></div>}
- {renderable&&!source?<TextPreview file={doc.path} content={doc.content} projectId={project.id} onOpen={open}/>: /\.ipynb$/i.test(doc.path)?<Notebook doc={doc} change={live.change} projectId={project.id}/>:<Suspense fallback={<p className="sub panel-pad">Loading editor…</p>}><Editor file={doc.path} content={doc.content} range={tab.range} onChange={live.change} onSelection={SS} onReference={r=>refs.publish(selectionDraft({projectId:project.id,kind:'artifact',path:doc.path,...r})).catch(()=>{})}/></Suspense>}
+ {renderable&&!source?<DeviceViewport mode={viewport}><TextPreview file={doc.path} content={doc.content} projectId={project.id} onOpen={open}/></DeviceViewport>: /\.ipynb$/i.test(doc.path)?<Notebook doc={doc} change={live.change} projectId={project.id}/>:<Suspense fallback={<p className="sub panel-pad">Loading editor…</p>}><Editor file={doc.path} content={doc.content} range={tab.range} onChange={live.change} onSelection={SS} onReference={r=>refs.publish(selectionDraft({projectId:project.id,kind:'artifact',path:doc.path,...r})).catch(()=>{})}/></Suspense>}
  </div>:null}
  </FullscreenPreview>:<div className="panel-pad sub">Select an artifact to inspect it alongside your agent.</div>}
  </div>

@@ -1,7 +1,7 @@
 .project-overview{max-width:1160px;margin-inline:auto;display:grid;gap:16px}
 .project-overview .page-heading{margin:0}
 .overview-back{justify-self:start}
-.overview-path{margin-top:5px;color:var(--muted);font-size:12px;overflow-wrap:anywhere}
+.overview-path{margin-top:5px;color:var(--muted);font-size:calc(12px * var(--font-scale, 1));overflow-wrap:anywhere}
 .overview-controls,.project-list-actions{display:flex;flex-wrap:wrap;align-items:center;gap:7px}
 .overview-controls button,.project-list-actions button{display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
 .project-list-description{flex:1;min-width:140px;overflow-wrap:anywhere}
@@ -10,58 +10,73 @@
 .overview-columns,.overview-change-columns{grid-template-columns:repeat(2,minmax(0,1fr));align-items:start}
 .overview-stats>div,.overview-section{min-width:0;border:1px solid var(--line);border-radius:9px;background:var(--panel)}
 .overview-stats>div{display:grid;gap:5px;padding:12px 14px}
-.overview-stats span{font-size:12px;color:var(--muted)}
-.overview-stats b{font-size:20px;overflow-wrap:anywhere}
+.overview-stats span{font-size:calc(12px * var(--font-scale, 1));color:var(--muted)}
+.overview-stats b{font-size:calc(20px * var(--font-scale, 1));overflow-wrap:anywhere}
 .overview-section>header{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:42px;padding:8px 12px;border-bottom:1px solid var(--line)}
-.overview-section>header h2{display:inline-flex;align-items:center;gap:7px;font-size:14px}
+.overview-section>header h2{display:inline-flex;align-items:center;gap:7px;font-size:calc(14px * var(--font-scale, 1))}
 .overview-section>header h2 svg{color:var(--muted)}
-.overview-change-columns h3,.overview-rule-files>h3{font-size:12px;margin:0;padding:8px 12px;color:var(--soft-text)}
+.overview-change-columns h3,.overview-rule-files>h3{font-size:calc(12px * var(--font-scale, 1));margin:0;padding:8px 12px;color:var(--soft-text)}
 .overview-change-columns{gap:0}
 .overview-change-columns>div+div{border-left:1px solid var(--line)}
 .overview-change-columns>div:only-child{grid-column:1/-1}
 .overview-list{list-style:none;padding:0;margin:0}
-.overview-list li{min-height:37px;padding:7px 12px;display:flex;align-items:center;gap:8px;justify-content:space-between;border-top:1px solid var(--line);font-size:13px;overflow-wrap:anywhere}
+.overview-list li{min-height:37px;padding:7px 12px;display:flex;align-items:center;gap:8px;justify-content:space-between;border-top:1px solid var(--line);font-size:calc(13px * var(--font-scale, 1));overflow-wrap:anywhere}
 .overview-section>.overview-list li:first-child{border-top:0}
 .overview-list li>span,.overview-list li>button:first-child{min-width:0}
 .overview-list li>span>small{display:block;margin-top:3px}
-.overview-list li>small{flex:none;white-space:nowrap;font-size:11px}
+.overview-list li>small{flex:none;white-space:nowrap;font-size:calc(11px * var(--font-scale, 1))}
 .overview-file-link{color:var(--text);text-align:left;min-width:0;padding:0;border-radius:4px;overflow-wrap:anywhere}
 .overview-file-link:hover,.overview-section a:hover{text-decoration:underline}
 .overview-section a{color:var(--accent)}
 .overview-repository,.overview-form{display:grid;gap:8px;padding:12px}
-.overview-repository{overflow-wrap:anywhere;font-size:13px}
+.overview-repository{overflow-wrap:anywhere;font-size:calc(13px * var(--font-scale, 1))}
 .overview-repository p{display:flex;align-items:center;gap:6px}
 .overview-empty{padding:10px 12px}
-.overview-form label{display:grid;gap:5px;color:var(--soft-text);font-size:12px}
+.overview-form label{display:grid;gap:5px;color:var(--soft-text);font-size:calc(12px * var(--font-scale, 1))}
 .overview-form textarea{resize:vertical;min-height:96px}
-.overview-form :is(input:not([type=file]),textarea){font-size:14px;width:100%}
-.overview-feedback{padding:8px 11px;border-radius:7px;background:var(--raised);font-size:13px}
+.overview-form :is(input:not([type=file]),textarea){font-size:calc(14px * var(--font-scale, 1));width:100%}
+.overview-form .repo-checkbox{display:flex;align-items:center;gap:8px}
+.overview-form .repo-checkbox input{width:auto}
+.project-form{display:grid;gap:12px}
+.project-form>label{display:grid;gap:5px}
+.project-form>button{justify-self:start}
+.folder-location{display:flex;align-items:center;gap:7px;min-width:0}
+.folder-location input{flex:1;min-width:0}
+.folder-browser{display:grid;gap:8px;border:1px solid var(--line);border-radius:8px;padding:10px;background:var(--panel)}
+.folder-location{display:flex;gap:7px;align-items:center}
+.folder-location input{flex:1;min-width:0}
+.folder-entries{max-height:190px;overflow:auto;display:grid;gap:2px}
+.folder-entries button{display:flex;align-items:center;gap:8px;text-align:left;padding:7px;border-radius:5px;overflow-wrap:anywhere}
+.folder-entries p,.folder-browser p{font-size:calc(12px * var(--font-scale, 1));color:var(--muted)}
+.project-form-error{color:#ffc2ad;font-size:calc(13px * var(--font-scale, 1))}
+.overview-feedback{padding:8px 11px;border-radius:7px;background:var(--raised);font-size:calc(13px * var(--font-scale, 1))}
 .overview-feedback[role=alert]{color:#ffc2ad}
-.overview-pre{margin:0;padding:12px;font-family:ui-monospace,monospace;font-size:13px;white-space:pre-wrap;overflow-wrap:anywhere}
+.overview-pre{margin:0;padding:12px;font-family:ui-monospace,monospace;font-size:calc(13px * var(--font-scale, 1));white-space:pre-wrap;overflow-wrap:anywhere}
 .overview-rule-files{border-top:1px solid var(--line)}
 .overview-rule-files details{padding:6px 12px;border-top:1px solid var(--line)}
-.overview-rule-files summary,.readme-outline summary{cursor:pointer;color:var(--soft-text);font-size:12px;padding:5px 0}
+.overview-rule-files summary,.readme-outline summary{cursor:pointer;color:var(--soft-text);font-size:calc(12px * var(--font-scale, 1));padding:5px 0}
 .overview-rule-files .repository-markdown{max-height:270px;padding:10px}
-.overview-rule-files details .overview-file-link{display:inline-block;margin:7px 0 4px;color:var(--accent);font-size:12px}
+.overview-rule-files details .overview-file-link{display:inline-block;margin:7px 0 4px;color:var(--accent);font-size:calc(12px * var(--font-scale, 1))}
 .github-readme-frame{--readme-bg:#0d1117;--readme-header:#161b22;--readme-border:#30363d;--readme-text:#e6edf3;--readme-link:#4493f8;color-scheme:dark;background:var(--readme-bg);color:var(--readme-text);border-color:var(--readme-border);overflow:hidden}
 .github-readme-frame.github-frame-light{--readme-bg:#fff;--readme-header:#f6f8fa;--readme-border:#d0d7de;--readme-text:#1f2328;--readme-link:#0969da;color-scheme:light}
 .github-readme-frame>header{background:var(--readme-header);border-color:var(--readme-border);color:var(--readme-text)}
 .readme-controls{display:flex;align-items:center;justify-content:flex-end;gap:10px;min-width:0;flex-wrap:wrap}
-.readme-controls select{font:inherit;font-size:12px;color:var(--readme-text);background:var(--readme-bg);border:1px solid var(--readme-border);border-radius:6px;padding:5px 8px}
+.readme-controls select{font:inherit;font-size:calc(12px * var(--font-scale, 1));color:var(--readme-text);background:var(--readme-bg);border:1px solid var(--readme-border);border-radius:6px;padding:5px 8px}
 .github-readme-frame .overview-file-link{color:var(--readme-text)}
-.github-project-readme.markdown-body{padding:clamp(16px,4vw,32px);font-size:16px;overflow-wrap:break-word;color:var(--readme-text);background-color:var(--readme-bg)}
+.github-project-readme.markdown-body{padding:clamp(16px,4vw,32px);font-size:calc(16px * var(--font-scale, 1));overflow-wrap:break-word;color:var(--readme-text);background-color:var(--readme-bg)}
 .github-project-readme :is(h1,h2,h3,h4,h5,h6){letter-spacing:normal;padding-inline:0}
 .project-overview .github-readme-frame :is(.github-project-readme,.readme-outline) a{color:var(--readme-link)}
 .github-readme-frame .readme-outline{border-bottom:1px solid var(--readme-border);padding:3px 16px}
 .github-readme-frame .readme-outline summary{color:var(--readme-text)}
-.readme-outline ul{list-style:none;margin:3px 0 7px;padding:0;font-size:12px}
+.readme-outline ul{list-style:none;margin:3px 0 7px;padding:0;font-size:calc(12px * var(--font-scale, 1))}
 .readme-outline li{padding-bottom:4px}
 .readme-level-2{padding-inline-start:10px}.readme-level-3{padding-inline-start:20px}.readme-level-4{padding-inline-start:30px}.readme-level-5,.readme-level-6{padding-inline-start:40px}
 @media(max-width:900px),(hover:none) and (pointer:coarse){
  .overview-controls button,.project-list-actions button,.overview-back,.overview-rule-files summary,.readme-outline summary{min-height:44px}
- .readme-controls select{min-height:44px;font-size:16px}
+ .readme-controls select{min-height:44px;font-size:calc(16px * var(--font-scale, 1))}
+ .project-form button,.folder-entries button{min-height:44px}
  .project-list-actions .icon-btn{min-width:44px}
- .overview-form :is(input:not([type=file]),textarea){font-size:16px;min-height:44px}
+ .overview-form :is(input:not([type=file]),textarea){font-size:calc(16px * var(--font-scale, 1));min-height:44px}
  .overview-list li,.overview-section>header{min-height:44px}
 }
 @media(max-width:720px){
@@ -69,7 +84,7 @@
  .overview-change-columns>div+div{border-top:1px solid var(--line);border-left:0}
  .overview-stats{gap:5px}
  .overview-stats>div{padding:8px}
- .overview-stats b{font-size:17px}
+ .overview-stats b{font-size:calc(17px * var(--font-scale, 1))}
  .projects-page .project-card{flex-wrap:wrap}
  .project-list-actions{width:100%}
 }

@@ -1,36 +1,25 @@
 import {readFileSync} from 'node:fs';
 import {randomUUID} from 'node:crypto';
+import {normalizeSkill,parseSkillCreation,skillCreationGuide} from './skill-definition.mjs';
 
 const builtin={
  name:'skills',scope:'builtin',
  description:'Create, edit, rename, enable, disable, or delete saved Workbench skills with an agent.',
  content:readFileSync(new URL('./skills/skills/SKILL.md',import.meta.url),'utf8'),
 };
-const reserved=new Set(['skills','plan','build']);
+const creator={name:'skill',scope:'builtin',description:'Create and save a reusable skill from your description.',content:skillCreationGuide};
 const fields=['name','description','instructions','enabled'];
-
-function normalize(values,current){
- if(!values||typeof values!=='object'||Array.isArray(values))throw Error('Invalid skill');
- const {name,description,instructions,enabled=true}={...current,...values};
- const slug=typeof name==='string'?name.trim().toLowerCase().replace(/\s+/g,'-'):'';
- if(!/^[a-z0-9][a-z0-9_-]{0,63}$/.test(slug))throw Error('Enter a skill name with up to 64 letters, numbers, hyphens, or underscores.');
- if(reserved.has(slug))throw Error('/'+slug+' is reserved by Workbench.');
- if(typeof description!=='string'||!description.trim()||description.trim().length>240||/[\r\n]/.test(description))throw Error('Enter a one-line description of up to 240 characters.');
- if(typeof instructions!=='string'||!instructions.trim()||instructions.length>32000)throw Error('Enter skill instructions of up to 32,000 characters.');
- if(typeof enabled!=='boolean')throw Error('Choose whether the skill is enabled.');
- return {name:slug,description:description.trim(),instructions:instructions.trim(),enabled};
-}
 
 export function createManagedSkills(db,changed){
  const all=()=>db.managedSkills||[];
  function catalog({builtinSkill=true}={}){
   const custom=all().filter(skill=>skill.enabled).map(({name,description,instructions})=>({name,description,scope:'managed',content:instructions}));
-  return [...(builtinSkill?[builtin]:[]),...custom];
+  return [...(builtinSkill?[creator,builtin]:[]),...custom];
  }
  function prepare(operation,values,current){
   if(operation==='delete')return null;
   if(operation==='create'&&all().length>=100)throw Error('The library can hold up to 100 skills.');
-  const skill=normalize(values,current);
+  const skill=normalizeSkill(values,current);
   if(all().some(item=>item.name===skill.name&&item.id!==current?.id))throw Error('A skill named /'+skill.name+' already exists.');
   return skill;
  }
@@ -69,5 +58,24 @@ export function createManagedSkills(db,changed){
    output.skillChange={id:randomUUID(),operation,skill,status:'pending',targetId:current?.id,targetName:current?.name,revision:current?.revision};
   }catch(error){output.text=[output.text,'Workbench could not prepare this skill change. '+error.message].filter(Boolean).join('\n\n');}
  }
- return {all,catalog,commit,agentContext,capture};
+ function captureCreation(output){
+  try{
+   const result=parseSkillCreation(output.text);
+   if(!result){
+    if(!output.text.includes('?'))output.text+='\n\nNo skill was saved. Describe the skill and try /skill again.';
+    return;
+   }
+   const saved=commit('create',result.skill);
+   output.text=[result.summary,`Saved /${saved.name} to Settings → Skills. Use /${saved.name} in future chats.`].filter(Boolean).join('\n\n');
+   output.skillChange={id:randomUUID(),operation:'create',skill:saved,status:'applied'};
+  }catch(error){output.text+='\n\nCould not save the skill: '+error.message;}
+  finally{
+   // The streaming parts are the displayed transcript. Remove the protocol block.
+   if(output.parts?.length){
+    const parts=output.parts.filter(part=>part.type!=='text');
+    output.parts=[...parts,{type:'text',id:'skill-result',text:output.text}];
+   }
+  }
+ }
+ return {all,catalog,commit,agentContext,capture,captureCreation};
 }

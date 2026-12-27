@@ -1,0 +1,25 @@
+plugins { id 'com.android.application' }
+
+android {
+    namespace 'za.co.goodstuff.work'
+    compileSdk 35
+    defaultConfig {
+        applicationId 'za.co.goodstuff.work'
+        minSdk 26
+        targetSdk 35
+        versionCode 4
+        versionName '0.4.0'
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+    sourceSets { main { assets.srcDirs = [layout.buildDirectory.dir('generated/standaloneAssets')] } }
+}
+
+def copyStandalone = tasks.register('copyStandalone', Sync) {
+    from rootProject.file('../dist/standalone')
+    into layout.buildDirectory.dir('generated/standaloneAssets')
+    exclude 'sw.js'
+}
+tasks.named('preBuild').configure { dependsOn copyStandalone }

@@ -1,5 +1,5 @@
 import React,{useEffect,useId,useState,useRef} from 'react';
-import {ArrowLeft,BookOpen,FileText,GitBranch,GitCommitHorizontal,MessageSquare,Plus,RefreshCw,Upload} from 'lucide-react';
+import {ArrowLeft,BookOpen,FileText,FolderOpen,GitBranch,GitCommitHorizontal,MessageSquare,Pencil,Plus,RefreshCw,Trash2,Upload} from 'lucide-react';
 import MarkdownPreview from './MarkdownPreview.jsx';
 import {attachmentTypes,readUploads} from './uploads.js';
 import './project-overview.css';
@@ -19,10 +19,11 @@ function FileLink({path,onOpen,children}){
  return <button type="button" className="overview-file-link" onClick={()=>onOpen(path)}>{children||path}</button>;
 }
 
-export default function ProjectOverview({project,sessions,api,onBack,onNewSession,onOpenFile,onSelectSession}){
+export default function ProjectOverview({project,sessions,api,onBack,onNewSession,onOpenFile,onSelectSession,onViewFiles,onEdit,onDelete,onProjectChanged}){
  const [overview,setOverview]=useState(null),[refreshKey,refresh]=useState(0),[loading,setLoading]=useState(true);
  const [busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState('');
  const [ruleDraft,setRuleDraft]=useState(null),[filePath,setFilePath]=useState('');
+ const [repoEditing,setRepoEditing]=useState(false),[repoValue,setRepoValue]=useState(''),[updateOrigin,setUpdateOrigin]=useState(false);
  const [readmeTheme,setReadmeTheme]=useState(()=>{try{return localStorage.getItem('goodstuff-readme-theme')==='light'?'light':'dark';}catch{return 'dark';}});
  function changeReadmeTheme(theme){setReadmeTheme(theme);try{localStorage.setItem('goodstuff-readme-theme',theme);}catch{}}
  const uploadInput=useRef(null),fileListId=useId();
@@ -59,7 +60,7 @@ export default function ProjectOverview({project,sessions,api,onBack,onNewSessio
  }
 
  const {repository,readme,context}=overview||{};
- const remote=repository?.remote||(project.githubPublishRepo?'https://github.com/'+project.githubPublishRepo:null);
+ const remote=project.githubPublishRepo?'https://github.com/'+project.githubPublishRepo:repository?.remote;
  const changedFiles=repository?.changes.items||overview?.recentFiles||[];
  const blocked=busy||loading;
 
@@ -68,6 +69,9 @@ export default function ProjectOverview({project,sessions,api,onBack,onNewSessio
   <header className="page-heading">
    <div><h1>{project.name}</h1>{project.description&&<p className="sub">{project.description}</p>}<p className="overview-path" title={project.path}>{project.path}</p></div>
    <div className="overview-controls">
+    <button type="button" className="secondary" onClick={onViewFiles}><FolderOpen size={15}/> View files</button>
+    <button type="button" className="secondary" onClick={onEdit}><Pencil size={15}/> Rename / edit</button>
+     <button type="button" className="secondary" onClick={onDelete}><Trash2 size={15}/> Remove project</button>
     <button type="button" className="secondary" onClick={()=>refresh(key=>key+1)} disabled={blocked}><RefreshCw size={15} aria-hidden="true"/>Refresh</button>
     <button type="button" className="primary" onClick={onNewSession}><Plus size={15} aria-hidden="true"/>New session</button>
    </div>
@@ -87,11 +91,22 @@ export default function ProjectOverview({project,sessions,api,onBack,onNewSessio
       <button type="button" className="overview-file-link" onClick={()=>onSelectSession(session)}>{session.title}</button><small>{session.status}</small>
      </li>)}</ul>:<p className="overview-empty sub">No sessions yet.</p>}
     </Section>
-    <Section title="Git repository" icon={GitBranch}>
+    <Section title="Git repository" icon={GitBranch} controls={<button type="button" className="secondary" onClick={()=>{setRepoValue(project.githubPublishRepo||'');setUpdateOrigin(!!repository?.root);setRepoEditing(!repoEditing);setError('');}}>{project.githubPublishRepo?'Change GitHub repo':'Add GitHub repo'}</button>}>
+     {repoEditing&&<form className="overview-form" onSubmit={async event=>{
+      event.preventDefault();setBusy(true);setError('');setNotice('');
+      try{await api('projects/repository','PATCH',{id:project.id,repository:repoValue.trim(),updateOrigin:!!repoValue.trim()&&updateOrigin});await onProjectChanged();setRepoEditing(false);setNotice('GitHub repository updated.');refresh(key=>key+1);}
+      catch(failure){setError(failure.message);}finally{setBusy(false);}
+     }}>
+      <label>GitHub repository<input value={repoValue} onChange={event=>setRepoValue(event.target.value)} placeholder="https://github.com/owner/repository"/></label>
+      {repository?.root&&<label className="repo-checkbox"><input type="checkbox" checked={updateOrigin} onChange={event=>setUpdateOrigin(event.target.checked)}/> Update local Git origin</label>}
+      <p className="sub">Clear the field to remove the Workbench link. The local Git origin will be kept.</p>
+      <div className="overview-controls"><button className="primary" disabled={busy}>Save repository</button><button type="button" className="secondary" onClick={()=>setRepoEditing(false)}>Cancel</button></div>
+     </form>}
      {repository||remote?<div className="overview-repository">
       {repository&&<p><GitBranch size={14} aria-hidden="true"/>{repository.branch}</p>}
       {remote&&<a href={remote} target="_blank" rel="noopener noreferrer">{remote.replace(/^https?:\/\//,'')}</a>}
       {!remote&&<p className="sub">No web remote configured.</p>}
+      {repository?.remote&&remote!==repository.remote&&<p className="sub">Local origin <a href={repository.remote} target="_blank" rel="noopener noreferrer">{repository.remote}</a></p>}
      </div>:<p className="overview-empty sub">This project has no Git repository.</p>}
     </Section>
    </div>

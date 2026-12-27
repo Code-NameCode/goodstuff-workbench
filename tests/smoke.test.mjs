@@ -13,7 +13,7 @@ test('workspace API creates projects, sessions, schedules and restricts file pat
  const post=async(route,data)=>{const r=await fetch(base+'/api/'+route,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)});return [r.status,await r.json()];};
  try{
   const state=await (await fetch(base+'/api/state')).json();
-  assert.equal(state.projects.length,1);
+  assert.equal(state.projects.length,0);
   const [status,p]=await post('projects',{name:'Test project'});assert.equal(status,201);
   const [ss,s]=await post('sessions',{projectId:p.id,agent:'missing',prompt:'Hello'});assert.equal(ss,201);assert.equal(s.messages[0].text,'Hello');
   const [sc]=await post('schedules',{projectId:p.id,agent:'codex',prompt:'Review',name:'Review',frequency:'daily'});assert.equal(sc,201);

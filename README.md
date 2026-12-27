@@ -59,17 +59,7 @@ Connect with a provider API key, use OpenRouter sign-in, or enter a custom OpenA
 
 ## OAuth connections
 
-Register an application with each provider. Set the relevant variables in the environment that launches Workbench. Never put secrets in project files or commit them.
-
-| Provider | Environment variables |
-| --- | --- |
-| Gmail | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` if required by the registered client |
-| OneDrive | `MICROSOFT_CLIENT_ID`, optional `MICROSOFT_CLIENT_SECRET` |
-| Canva | `CANVA_CLIENT_ID`, `CANVA_CLIENT_SECRET` |
-
-Register the callback URL for each provider as `http://127.0.0.1:4317/api/oauth/callback/gmail`, `.../onedrive` or `.../canva`. Provider requirements may demand an HTTPS callback. In that case configure an approved HTTPS endpoint forwarding to the runtime and set `WORKBENCH_OAUTH_BASE` to its origin. Use the exact registered callback URL. Google uses Gmail read-only, Microsoft uses Files.Read and offline_access, and Canva uses design:meta:read. Provider consent and app review may be required.
-
-Desktop mode uses Electron OS-backed secure storage when available. On Linux, basic_text storage is rejected. For standalone Node mode, supply a base64-encoded 32-byte `WORKBENCH_VAULT_KEY` from a secure secret store. Without secure storage, connection setup is disabled. Disconnect removes the local token; revoke access in the provider account settings if needed.
+Configure GitHub, Gmail, Google Drive, Google Calendar, OneDrive and Canva in **Workspace tools → Connections**. Standalone builds also support GitHub under **Connectors**. See [connector setup](CONNECTORS.md) for permissions, secure storage and platform limitations.
 
 ## Agent tools via MCP
 
@@ -86,7 +76,7 @@ Configure your agent's MCP client to run Node with the absolute path to `server/
 }
 ```
 
-The bridge provides browser_tabs, browser_navigate, browser_inspect, read_gmail, read_onedrive and read_canva. Browser tools require the desktop shell. Only enable access for agents you trust. For a packaged installation, keep a separate copy of the bridge script or configure the agent with the unpacked resource path and a Node executable.
+The bridge provides browser_tabs, browser_navigate, browser_inspect, read_gmail, read_onedrive, read_canva, read_gdrive, read_gcalendar, search_connected_service and read_connected_item. Browser tools require the desktop shell. Only enable access for agents you trust. For a packaged installation, keep a separate copy of the bridge script or configure the agent with the unpacked resource path and a Node executable.
 
 ## Development
 

@@ -1,15 +1,29 @@
 import React,{useEffect,useRef,useState} from 'react';
 import {createRoot} from 'react-dom/client';
-import {ArrowLeft,ArrowUp,ChevronDown,Download,Lock,MessageSquare,Plus,Settings2,Square} from 'lucide-react';
+import {ArrowLeft,ArrowUp,BookOpen,ChevronDown,Download,Lock,MessageSquare,Palette,Plus,Settings2,Square} from 'lucide-react';
 import {marked} from 'marked';
 import DOMPurify from 'dompurify';
 import ProviderConnections from './ProviderConnections.jsx';
-import {completeChat,finishOpenRouterLogin} from './providers.js';
+import GitHubConnection from './GitHubConnection.jsx';
+import {finishOpenRouterLogin} from './providers.js';
+import {runPiChat} from './pi-agent.js';
+import {browserLinkContext} from './link-context.js';
 import {createVault,removeVault,saveVault,unlockVault,vaultExists} from './vault.js';
 import {finishStartup} from '../src/startup.js';
+import AgentActivity,{AgentSpinner,groupActivityParts} from '../src/AgentActivity.jsx';
+import MessageClamp from '../src/MessageClamp.jsx';
+import ChatHistory from '../src/ChatHistory.jsx';
+import StreamingText from '../src/StreamingText.jsx';
+import MessageTime from '../src/MessageTime.jsx';
+import ThemeSettings from '../src/ThemeSettings.jsx';
+import {useThemes} from '../src/useThemes.js';
+import SkillsSettings from '../src/SkillsSettings.jsx';
+import {createLocalSkills,skillCreateRequest,skillChatPrompt,saveGeneratedSkill,skillReferences} from './skills.js';
 import './style.css';
+import './skills.css';
 
 const chatKey='wb-standalone-chats';
+const skillLibrary=createLocalSkills();
 const suggestions=[
  ['Plan a task','Help me turn this task into an implementation plan: '],
  ['Explain code','Explain this code and identify any fragile assumptions: '],
@@ -25,6 +39,13 @@ function readChats(){
 function Reply({content}){
  const html=DOMPurify.sanitize(marked.parse(content),{ALLOWED_TAGS:['p','strong','em','del','h1','h2','h3','h4','ul','ol','li','pre','code','blockquote','hr','br','table','thead','tbody','tr','th','td'],ALLOWED_ATTR:[]});
  return <div className="reply" dangerouslySetInnerHTML={{__html:html}}/>;
+}
+
+function AssistantReply({message,streaming=false}){
+ return message.parts?.length?groupActivityParts(message.parts,message.events).map((part,index,groups)=>
+   part.type==='text'?<StreamingText key={part.id} text={part.text} streaming={streaming&&index===groups.length-1}>{text=><Reply content={text}/>}</StreamingText>:<AgentActivity key={part.id} events={part.events}
+   streaming={streaming} followedByText={groups.slice(index+1).some(p=>p.type==='text'&&p.text?.trim())}/>)
+  :<><AgentActivity events={message.events} streaming={streaming}/>{message.content&&<StreamingText text={message.content} streaming={streaming}>{text=><Reply content={text}/>}</StreamingText>}</>;
 }
 
 function ConnectionVault({hasVault,locked,onUnlock,onCreate,onLock,onReset,busy}){
@@ -48,17 +69,32 @@ function ConnectionVault({hasVault,locked,onUnlock,onCreate,onLock,onReset,busy}
 
 function App(){
  useEffect(finishStartup,[]);
+ const themeSettings=useThemes();
  const [connections,setConnections]=useState([]),[selectedId,select]=useState('');
  const [hasVault,setHasVault]=useState(vaultExists),[vault,setVault]=useState(null),[vaultBusy,setVaultBusy]=useState(false);
  const [view,setView]=useState('chat'),[error,setError]=useState(''),[authorizedKey,setAuthorizedKey]=useState(null);
  const [chats,setChats]=useState(readChats),[active,activate]=useState(()=>readChats()[0]?.id||''),[draft,setDraft]=useState('');
  const [showChats,setShowChats]=useState(false);
  const [pending,setPending]=useState(null),[installEvent,setInstallEvent]=useState(null);
+ const [partial,setPartial]=useState(null);
  const controller=useRef(null),messages=useRef(null),composer=useRef(null);
- const resumeScroll=useRef(null);
- const selected=connections.find(item=>item.id===selectedId)||connections[0];
+ const pendingAt=useRef(null);
+ const scrollPositions=useRef(new Map());
+ const providers=connections.filter(item=>item.kind!=='service');
+ const github=connections.find(item=>item.id==='service-github');
+ const selected=providers.find(item=>item.id===selectedId&&item.enabled!==false)||providers.find(item=>item.enabled!==false);
  const chat=chats.find(item=>item.id===active);
  const locked=hasVault&&!vault;
+
+ useEffect(()=>{
+  if(!navigator.userAgent.includes('GoodstuffAndroid'))return;
+  window.goodstuffBack=()=>{
+   if(view!=='chat'){setView('chat');setError('');return true;}
+   if(showChats){setShowChats(false);return true;}
+   return false;
+  };
+  return()=>{delete window.goodstuffBack;};
+ },[view,showChats]);
 
  useEffect(()=>{
   const install=event=>{event.preventDefault();setInstallEvent(event);};
@@ -70,11 +106,6 @@ function App(){
   }
   return()=>{window.removeEventListener('beforeinstallprompt',install);window.removeEventListener('appinstalled',installed);};
  },[]);
- useEffect(()=>{
-  if(!messages.current)return;
-  messages.current.scrollTop=resumeScroll.current??messages.current.scrollHeight;
-  resumeScroll.current=null;
- },[chat,pending,view]);
 
  async function storeConnections(next){
   if(locked)throw Error('Unlock saved connections first.');
@@ -83,6 +114,7 @@ function App(){
   setConnections(next);
  }
  async function saveConnection(connection){
+  if(!vault)throw Error('Enable or unlock encrypted connection storage to save providers on this device.');
   const next=connections.some(item=>item.id===connection.id)?connections.map(item=>item.id===connection.id?connection:item):[...connections,connection];
   await storeConnections(next);select(connection.id);
  }
@@ -94,45 +126,86 @@ function App(){
  }
  function newChat(){activate('');setDraft('');setError('');setShowChats(false);}
  function openChat(id){if(id!==active){activate(id);setDraft('');setError('');}setShowChats(false);}
- function openProviders(){resumeScroll.current=messages.current?.scrollTop??null;setError('');setShowChats(false);setView('providers');}
+ function openProviders(){setError('');setShowChats(false);setView('providers');}
  function backToChat(){setView('chat');setError('');}
  function useConnection(id){select(id);backToChat();}
+ function chooseModel(value){
+  try{
+   const [id,model]=JSON.parse(value),provider=providers.find(p=>p.id===id);
+   if(provider)void saveConnection({...provider,model}).catch(e=>setError(e.message));
+  }catch(e){setError(e.message);}
+ }
+ async function saveGitHub(token){
+  if(!vault)throw Error('Enable or unlock encrypted storage first.');
+  await storeConnections([...connections.filter(c=>c.id!=='service-github'),{id:'service-github',kind:'service',token}]);
+ }
  async function send(event){
   event.preventDefault();
   const content=draft.trim();
   if(!content||!selected?.model||controller.current)return;
   const request=new AbortController();
   controller.current=request;
-  setError('');setPending(content);setDraft('');
-  const history=[...(chat?.messages||[]),{role:'user',content}];
+  setError('');setPending(content);setPartial(null);setDraft('');messages.current?.follow();
+  pendingAt.current=new Date().toISOString();
+  const history=[...(chat?.messages||[]),{role:'user',content,at:pendingAt.current}];
+  let latest=null;
   try{
    const signal=AbortSignal.any([request.signal,AbortSignal.timeout(90000)]);
-   const reply=await completeChat(selected,history.slice(-31),signal);
-   const entry={id:chat?.id||crypto.randomUUID(),title:chat?.title||content.split('\n')[0].slice(0,50),messages:[...history,{role:'assistant',content:reply}].slice(-50)};
+   const create=skillCreateRequest(content);
+   let reply;
+   if(create!==null){
+    if(!create)reply='Describe the skill you want to create, for example `/skill Review pull requests for security issues`.';
+    else{
+     const generated=await runPiChat(selected,[{role:'user',content:skillChatPrompt(create)}],signal,()=>{});
+     reply=await saveGeneratedSkill(generated,skillLibrary);
+    }
+   }else{
+    history[history.length-1].referenceContext=skillReferences(content,skillLibrary)+await browserLinkContext(content,signal);
+    reply=await runPiChat(selected,history.slice(-31),signal,update=>{latest=update;setPartial(update);},{github:github?.token});
+   }
+   const entry={id:chat?.id||crypto.randomUUID(),title:chat?.title||content.split('\n')[0].slice(0,50),messages:[...history,{role:'assistant',content:reply,at:new Date().toISOString(),...(latest?.events.length?{events:latest.events}:{}),...(latest?.parts.length?{parts:latest.parts}:{})}].slice(-50)};
    const next=[entry,...chats.filter(item=>item.id!==entry.id)].slice(0,20);
    setChats(next);activate(entry.id);
    try{localStorage.setItem(chatKey,JSON.stringify(next));}catch{setError('Device storage is full. This reply is available in the current tab.');}
   }catch(error){
    if(!request.signal.aborted)setError(error.name==='TimeoutError'?'The provider request timed out. Try again.':error.message);
    setDraft(content);
-  }finally{controller.current=null;setPending(null);}
+  }finally{controller.current=null;setPending(null);setPartial(null);}
  }
 
+ const vaultControls=<ConnectionVault hasVault={hasVault} locked={locked} busy={vaultBusy}
+    onCreate={passphrase=>withVault(async()=>{const next=await createVault(passphrase);await saveVault(next,connections);setVault(next);setHasVault(true);})}
+    onUnlock={passphrase=>withVault(async()=>{const next=await unlockVault(passphrase);setVault(next.vault);setConnections(next.connections);})}
+    onLock={()=>{setVault(null);setConnections([]);select('');setAuthorizedKey(null);}}
+    onReset={()=>{if(confirm('Delete all saved connections on this device?')){removeVault();setHasVault(false);setError('');}}}/>;
  return <div className="shell">
   <header className="topbar"><div className="brand"><img src="./icon.svg" width="31" height="31" alt=""/><div><b>Goodstuff-Work</b><small>Standalone</small></div></div>
-   <nav aria-label="Workbench">{view==='providers'?<button type="button" className="button secondary" onClick={backToChat}><ArrowLeft size={17} aria-hidden="true"/> Back to chat</button>:<>
+   <nav aria-label="Workbench">{view!=='chat'?<button type="button" className="button secondary" onClick={backToChat}><ArrowLeft size={17} aria-hidden="true"/> Back to chat</button>:<>
     <button type="button" className="button" aria-current="page" onClick={backToChat}><MessageSquare size={17}/> Chat</button><button type="button" className="button" disabled={!!pending} onClick={openProviders}><Settings2 size={17}/> Providers</button>
+    <button type="button" className="button" disabled={!!pending} onClick={()=>{setError('');setView('connectors');}}>Connectors</button>
+    <button type="button" className="button" disabled={!!pending} onClick={()=>{setError('');setView('skills');}}><BookOpen size={17}/> Skills</button>
+    <button type="button" className="button appearance-nav" aria-label="Appearance" disabled={!!pending} onClick={()=>{setError('');setView('appearance');}}><Palette size={17}/> <span>Appearance</span></button>
    </>}</nav>
    {installEvent&&<button type="button" className="button secondary install" onClick={async()=>{await installEvent.prompt();setInstallEvent(null);}}><Download size={16}/> Install</button>}
   </header>
-  {view==='providers'?<main className="settings-page">
+  {view==='skills'?<main className="settings-page">
+   {error&&<p role="alert" className="error">{error}</p>}
+   <SkillsSettings api={skillLibrary.api} fail={e=>setError(e.message)} onUse={()=>{setView('chat');setDraft('/skill ');requestAnimationFrame(()=>composer.current?.focus());}}/>
+  </main>:view==='appearance'?<main className="settings-page">
+   {error&&<p role="alert" className="error">{error}</p>}
+   <ThemeSettings {...themeSettings} fail={e=>setError(e.message)}/>
+  </main>:view==='connectors'?<main className="settings-page">
+   {error&&<p role="alert" className="error">{error}</p>}
+   {vaultControls}
+   {!locked&&<GitHubConnection token={github?.token} disabled={!vault||vaultBusy} onSave={saveGitHub} onRemove={()=>storeConnections(connections.filter(c=>c.id!=='service-github'))}/>}
+  </main>:view==='providers'?<main className="settings-page">
    {error&&<p role="alert" className="error">{error}</p>}
    <ConnectionVault hasVault={hasVault} locked={locked} busy={vaultBusy}
     onCreate={passphrase=>withVault(async()=>{const next=await createVault(passphrase);await saveVault(next,connections);setVault(next);setHasVault(true);})}
     onUnlock={passphrase=>withVault(async()=>{const next=await unlockVault(passphrase);setVault(next.vault);setConnections(next.connections);})}
     onLock={()=>{setVault(null);setConnections([]);select('');setAuthorizedKey(null);}}
     onReset={()=>{if(confirm('Delete all saved provider connections on this device?')){removeVault();setHasVault(false);setError('');}}}/>
-   {!locked&&<ProviderConnections connections={connections} onSave={saveConnection} onRemove={id=>storeConnections(connections.filter(item=>item.id!==id))} onUse={useConnection} authorizedKey={authorizedKey} onAuthorizationUsed={()=>setAuthorizedKey(null)} disabled={vaultBusy}/>}
+   {!locked&&<ProviderConnections connections={providers} onSave={saveConnection} onRemove={id=>storeConnections(connections.filter(item=>item.id!==id))} onUse={useConnection} authorizedKey={authorizedKey} onAuthorizationUsed={()=>setAuthorizedKey(null)} disabled={vaultBusy}/>}
   </main>:<main className="workspace">
    <aside className="history"><button type="button" className="button secondary" onClick={newChat} disabled={!!pending}><Plus size={16}/> New chat</button>
     {chats.length>0&&<><button type="button" className="button secondary history-toggle" aria-expanded={showChats} aria-controls="standalone-recent-chats" onClick={()=>setShowChats(value=>!value)}><ChevronDown size={16} aria-hidden="true"/> Recent chats</button>
@@ -140,13 +213,15 @@ function App(){
     </>}
    </aside>
    <section className="chat" aria-label="Chat">
-    <div className="messages" ref={messages}>
-     {chat?.messages.map((message,index)=><article key={index} className={message.role}><span>{message.role==='user'?'You':'Assistant'}</span>{message.role==='assistant'?<Reply content={message.content}/>:<p>{message.content}</p>}</article>)}
-     {pending&&<><article className="user"><span>You</span><p>{pending}</p></article><p className="muted" role="status">Waiting for the provider…</p></>}
+    <ChatHistory key={chat?.id||'new'} ref={messages} sessionKey={chat?.id||'new'} positions={scrollPositions} empty={!chat&&!pending}>
+     {chat?.messages.map((message,index)=><article key={index} className={message.role} {...(message.role==='user'?{'data-chat-turn':true,'data-chat-label':message.content?.slice(0,100)}:{})}>
+      <div className="message-meta"><span>{message.role==='user'?'You':'Assistant'}</span><MessageTime at={message.at}/></div>
+      {message.role==='assistant'?<AssistantReply message={message}/>:<MessageClamp><p>{message.content}</p></MessageClamp>}</article>)}
+     {pending&&<><article className="user" data-chat-turn data-chat-label={pending.slice(0,100)}><div className="message-meta"><span>You</span><MessageTime at={pendingAt.current}/></div><MessageClamp><p>{pending}</p></MessageClamp></article><article className="assistant"><span>Assistant</span><AssistantReply message={partial||{}} streaming/><p className="agent-running" role="status"><AgentSpinner/>Working…</p></article></>}
      {!chat&&!pending&&<div className="welcome"><img src="./icon.svg" width="74" height="74" alt=""/><h1>What are we working on?</h1>
       {locked?<button type="button" className="button primary" onClick={openProviders}><Lock size={16}/> Unlock connections</button>:!selected?<button type="button" className="button primary" onClick={openProviders}>Connect a provider</button>:null}
      </div>}
-    </div>
+    </ChatHistory>
     <div className="compose-area">
      {!chat&&selected&&!pending&&<div className="suggestions" aria-label="Quick suggestions">{suggestions.map(([label,prompt])=><button type="button" className="button secondary" key={label} onClick={()=>{setDraft(current=>current?current+'\n\n'+prompt:prompt);composer.current?.focus();}}>{label}</button>)}</div>}
      {error&&<p role="alert" className="error">{error}</p>}
@@ -154,12 +229,12 @@ function App(){
       <textarea ref={composer} rows={3} maxLength={32000} aria-label="Message" placeholder="Ask a question or describe a task…" value={draft} onChange={event=>setDraft(event.target.value)} disabled={!!pending}
        onKeyDown={event=>{if(event.key==='Enter'&&(event.ctrlKey||event.metaKey)&&!event.nativeEvent.isComposing){event.preventDefault();event.currentTarget.form.requestSubmit();}}}/>
       <div className="composer-bar">
-       {selected?<select aria-label="Active provider" disabled={!!pending} value={selected.id} onChange={event=>select(event.target.value)}>{connections.map(item=><option key={item.id} value={item.id}>{item.name}{item.model?' · '+item.model:''}</option>)}</select>:<button className="button secondary" type="button" onClick={openProviders}>{locked&&chat?'Unlock connections':'Providers'}</button>}
+       {selected?<select aria-label="Active provider" disabled={!!pending} value={JSON.stringify([selected.id,selected.model])} onChange={event=>chooseModel(event.target.value)}>{providers.filter(item=>item.enabled!==false).flatMap(item=>(item.models?.length?item.models:[item.model]).map(model=><option key={JSON.stringify([item.id,model])} value={JSON.stringify([item.id,model])}>{item.name} · {model}</option>))}</select>:<button className="button secondary" type="button" onClick={openProviders}>{locked&&chat?'Unlock connections':'Providers'}</button>}
        {selected&&!selected.model&&<button type="button" className="button secondary" onClick={openProviders}>Choose a model</button>}
        {pending?<button type="button" className="button primary icon" aria-label="Stop request" onClick={()=>controller.current?.abort()}><Square size={17}/></button>:<button type="submit" className="button primary icon" aria-label="Send message" disabled={!selected?.model||!draft.trim()}><ArrowUp size={19}/></button>}
       </div>
      </form>
-     <a className="credit" href="https://goodstuffdesigns.co.za/" target="_blank" rel="noopener noreferrer">Powered By Goodstuff Designs</a>
+     <a className="credit" href="https://goodstuffdesigns.co.za/" {...(navigator.userAgent.includes('GoodstuffAndroid')?{}:{target:'_blank',rel:'noopener noreferrer'})}>Powered By Goodstuff Designs</a>
     </div>
    </section>
   </main>}

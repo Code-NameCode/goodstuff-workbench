@@ -10,7 +10,9 @@ const tools=[
  {name:'workspace_references',description:'List saved context references in a specified Workbench project.',inputSchema:{type:'object',properties:{projectId:{type:'string'}},required:['projectId']}},
  {name:'workspace_artifacts',description:'List PDF, notebook and other artifacts in a Workbench project.',inputSchema:{type:'object',properties:{projectId:{type:'string'}},required:['projectId']}},
  {name:'workspace_pdf_page',description:'Read text from a specific page of a project PDF.',inputSchema:{type:'object',properties:{projectId:{type:'string'},path:{type:'string'},page:{type:'number'}},required:['projectId','path','page']}},
- ...['gmail','onedrive','canva'].map(id=>({name:'read_'+id,description:'Read the connected '+id+' account listing.',inputSchema:{type:'object',properties:{}}}))
+ ...['gmail','onedrive','canva','gdrive','gcalendar'].map(id=>({name:'read_'+id,description:'Read the connected '+id+' account listing.',inputSchema:{type:'object',properties:{}}})),
+ {name:'search_connected_service',description:'Search a connected read-only account.',inputSchema:{type:'object',properties:{id:{type:'string',enum:['gmail','onedrive','canva','gdrive','gcalendar']},query:{type:'string'},cursor:{type:'string'}},required:['id']}},
+ {name:'read_connected_item',description:'Read an item returned by a connected account search.',inputSchema:{type:'object',properties:{id:{type:'string',enum:['gmail','onedrive','canva','gdrive','gcalendar']},itemId:{type:'string'}},required:['id','itemId']}}
 ];
 async function call(name,args){
  let route,body,method='POST';
@@ -18,7 +20,9 @@ async function call(name,args){
  else if(name==='browser_navigate'){route='browser';body={action:'navigate',id:args.id,url:args.url};}
  else if(name==='browser_inspect'){route='browser';body={action:'inspect',id:args.id};}
  else if(name==='browser_click'||name==='browser_fill'){route='browser';body={action:name.slice(8),id:args.id,selector:args.selector,value:args.value};}
- else if(['read_gmail','read_onedrive','read_canva'].includes(name)){route='connections/read';body={id:name.slice(5)};}
+ else if(['read_gmail','read_onedrive','read_canva','read_gdrive','read_gcalendar'].includes(name)){route='connections/read';body={id:name.slice(5)};}
+ else if(name==='search_connected_service'){route='connections/browse';body={id:args.id,query:args.query,cursor:args.cursor};}
+ else if(name==='read_connected_item'){route='connections/item';body={id:args.id,itemId:args.itemId};}
  else if(name==='workspace_references'||name==='workspace_artifacts'){method='GET';route=(name==='workspace_references'?'references':'artifacts')+'?project='+encodeURIComponent(args.projectId);}
  else if(name==='workspace_pdf_page'){method='GET';route='pdf/text?project='+encodeURIComponent(args.projectId)+'&path='+encodeURIComponent(args.path)+'&page='+encodeURIComponent(args.page);}
  else throw Error('Unknown tool');

@@ -1,10 +1,29 @@
 const {spawn}=require('node:child_process');
 const {writeFile}=require('node:fs/promises');
+const fs=require('node:fs');
 const electron = require('electron');
-const {app,ipcMain,WebContentsView,shell,safeStorage,Menu,dialog} = electron;
+const {app,ipcMain,WebContentsView,BrowserWindow,shell,safeStorage,Menu,dialog} = electron;
 const path=require('node:path');
-let win,server;
+let win,server,desktopOrigin;
 const views=new Map();
+const viewportSignatures=new WeakMap();
+const deviceSizes={desktop:{width:1280,height:800},tablet:{width:768,height:1024},mobile:{width:390,height:844}};
+function applyViewport(view,mode,width,height){
+ const preset=deviceSizes[mode];
+ if(!preset||width<1||height<1){
+  if(viewportSignatures.has(view)){view.webContents.disableDeviceEmulation();viewportSignatures.delete(view);}
+  return;
+ }
+ const scale=Math.min(1,width/preset.width);
+ const viewSize={width:preset.width,height:preset.height};
+ const signature=mode+':'+viewSize.width+'x'+viewSize.height+':'+scale;
+ if(viewportSignatures.get(view)===signature)return;
+ view.webContents.enableDeviceEmulation({
+  screenPosition:'desktop',screenSize:preset,viewPosition:{x:0,y:0},
+  deviceScaleFactor:1,viewSize,scale
+ });
+ viewportSignatures.set(view,signature);
+}
 let active=null;
 function validUrl(raw){try{const u=new URL(raw);return ['https:','http:'].includes(u.protocol)?u.href:null;}catch{return null;}}
 async function capture(view,id,point=null){
@@ -66,7 +85,34 @@ async function create(){
  };
  globalThis.workbenchBrowser={
   list:()=>Array.from(views,([id,v])=>({id,url:v.webContents.getURL(),title:v.webContents.getTitle()})),
+  async screenshot(raw,signal){
+   const url=validUrl(raw);if(!url||new URL(url).username||new URL(url).password)throw Error('Enter an HTTP or HTTPS page URL without credentials.');
+   if(signal?.aborted)throw Error('Screenshot cancelled.');
+   const shot=new BrowserWindow({show:false,width:1440,height:900,webPreferences:{partition:'persist:workbench-browser',sandbox:true,contextIsolation:true,nodeIntegration:false}});
+   const contents=shot.webContents;
+   contents.setWindowOpenHandler(()=>({action:'deny'}));
+   const guard=(event,target)=>{if(!validUrl(target))event.preventDefault();};
+   contents.on('will-navigate',guard);contents.on('will-redirect',guard);
+   let timer,abort;
+   try{
+    const cancelled=new Promise((_,reject)=>{
+     timer=setTimeout(()=>reject(Error('The page took too long to load.')),30000);
+     abort=()=>reject(Error('Screenshot cancelled.'));
+     signal?.addEventListener('abort',abort,{once:true});
+    });
+    const capture=(async()=>{
+     await contents.loadURL(url);
+     await new Promise(resolve=>setTimeout(resolve,500));
+     if(contents.isDestroyed())throw Error('The screenshot window was closed.');
+     const image=await contents.capturePage();
+     if(image.isEmpty())throw Error('The page could not be captured.');
+     return image.toPNG();
+    })();
+    return await Promise.race([capture,cancelled]);
+   }finally{clearTimeout(timer);if(abort)signal?.removeEventListener('abort',abort);if(!shot.isDestroyed())shot.destroy();}
+  },
   async navigate(id,url){const u=validUrl(url);if(!u)throw Error('Only HTTP and HTTPS URLs are supported');const v=getView(id);await v.webContents.loadURL(u);return {url:v.webContents.getURL()};},
+  async captureTab(id){const v=views.get(id);if(!v)throw Error('Browser tab not found');const image=await v.webContents.capturePage();if(image.isEmpty())throw Error('The page could not be captured');return image.toPNG().toString('base64');},
   async interact(id,action,selector,value){
    const v=views.get(id);if(!v)throw Error('Browser tab not found');
    if(!['click','fill'].includes(action)||typeof selector!=='string'||selector.length>500)throw Error('Invalid browser action');
@@ -76,8 +122,12 @@ async function create(){
   },
   async inspect(id){const v=views.get(id);if(!v)throw Error('Browser tab not found');return v.webContents.executeJavaScript("({url:location.href,title:document.title,text:document.body?.innerText.slice(0,30000),links:Array.from(document.querySelectorAll('a[href]')).slice(0,100).map(a=>({text:a.innerText.slice(0,120),url:a.href}))})");}
  };
+ if(app.isPackaged){process.env.WORKBENCH_HOST='127.0.0.1';delete process.env.WORKBENCH_TOKEN;}
  const {startServer,recoverInterface}=await import('../server/index.mjs');
- server=startServer();
+ server=startServer(app.isPackaged?0:undefined);
+ await new Promise((resolve,reject)=>{if(server.listening)return resolve();server.once('listening',resolve);server.once('error',reject);});
+ desktopOrigin='http://127.0.0.1:'+server.address().port;
+ if(app.isPackaged){process.env.WORKBENCH_API_URL=desktopOrigin;}
  win=new electron.BrowserWindow({width:1500,height:950,minWidth:680,minHeight:480,backgroundColor:'#080808',icon:path.join(__dirname,'..','dist','icon-512.png'),...(process.platform==='win32'?{titleBarStyle:'hidden',titleBarOverlay:{color:'#080808',symbolColor:'#f0f0f0',height:32}}:{}),webPreferences:{preload:path.join(__dirname,'preload.cjs'),contextIsolation:true,nodeIntegration:false,sandbox:true}});
  const recovery=async bundled=>{try{const answer=await dialog.showMessageBox(win,{type:'question',buttons:['Cancel','Restore'],defaultId:0,cancelId:0,message:bundled?'Restore the original Workbench interface?':'Restore the previous Workbench interface?',detail:'Projects, sessions and your editable draft will be retained.'});if(answer.response!==1)return;hide();recoverInterface({bundled});win.webContents.reloadIgnoringCache();}catch(e){dialog.showErrorBox('Recovery failed',e.message);}};
  const menu=Menu.getApplicationMenu();
@@ -85,8 +135,35 @@ async function create(){
  win.on('hide',hide);
  win.webContents.on('did-start-navigation',(_e,_url,_inPlace,isMainFrame)=>{if(isMainFrame)hide();});
  win.webContents.setWindowOpenHandler(({url})=>{if(validUrl(url))shell.openExternal(url);return {action:'deny'};});
- win.webContents.on('will-navigate',(e,url)=>{if(!url.startsWith('http://127.0.0.1:4317/'))e.preventDefault();});
+ win.webContents.on('will-navigate',(e,url)=>{if(!url.startsWith(desktopOrigin+'/'))e.preventDefault();});
+ ipcMain.on('themes:read',event=>{
+  if(!trusted(event)){event.returnValue={error:'Access denied'};return;}
+  try{
+   const file=path.join(app.getPath('userData'),'workbench-themes.json');
+   event.returnValue={value:fs.existsSync(file)?fs.readFileSync(file,'utf8'):null};
+  }catch(error){event.returnValue={error:error.message};}
+ });
+ ipcMain.on('themes:write',(event,value)=>{
+  if(!trusted(event)||typeof value!=='string'||value.length>100000){event.returnValue={error:'Invalid theme settings'};return;}
+  try{
+   const parsed=JSON.parse(value);
+   if(!Array.isArray(parsed.custom)||typeof parsed.active!=='string')throw Error('Invalid theme settings');
+   const file=path.join(app.getPath('userData'),'workbench-themes.json');
+   fs.mkdirSync(path.dirname(file),{recursive:true});
+   fs.writeFileSync(file+'.tmp',value,{mode:0o600});fs.renameSync(file+'.tmp',file);
+   event.returnValue={ok:true};
+  }catch(error){event.returnValue={error:error.message};}
+ });
+ ipcMain.on('theme:colors',(event,background,text)=>{
+  if(!trusted(event)||process.platform!=='win32'||!/^#[0-9a-f]{6}$/i.test(background)||!/^#[0-9a-f]{6}$/i.test(text))return;
+  win.setTitleBarOverlay({color:background,symbolColor:text,height:32});
+ });
  ipcMain.on('external:open',(e,url)=>{if(trusted(e)&&validUrl(url))shell.openExternal(url);});
+ ipcMain.handle('project:choose-folder',async(event,initial)=>{
+  if(!trusted(event))throw Error('Access denied');
+  const result=await dialog.showOpenDialog(win,{properties:['openDirectory','createDirectory'],...(typeof initial==='string'&&initial?{defaultPath:initial}:{})});
+  return result.canceled?null:result.filePaths[0]||null;
+ });
  ipcMain.handle('message:save-markdown',async(event,name,text)=>{
   if(!trusted(event)||typeof name!=='string'||typeof text!=='string')return;
   const filename=name.replace(/[^a-zA-Z0-9 _.-]/g,'').slice(0,90)||'Agent response.md';
@@ -98,18 +175,18 @@ async function create(){
   ipcMain.on('speech:stop',event=>{if(trusted(event))stopSpeech();});
   win.on('closed',stopSpeech);
  }
- ipcMain.on('browser:navigate',(e,id,url)=>{if(!trusted(e))return;const u=validUrl(url);if(u)getView(id).webContents.loadURL(u).catch(()=>{});});
+ ipcMain.on('browser:navigate',(e,id,url,onlyIfMissing)=>{if(!trusted(e)||onlyIfMissing&&views.has(id))return;const u=validUrl(url);if(u)getView(id).webContents.loadURL(u).catch(()=>{});});
  ipcMain.handle('browser:open-external',async(e,id,fallback)=>{
   if(!trusted(e))throw Error('Access denied');
   const url=validUrl(views.get(id)?.webContents.getURL())||validUrl(fallback);
   if(!url)throw Error('Open a browser page first');
   await shell.openExternal(url);
  });
- ipcMain.on('browser:bounds',(e,id,b,show)=>{if(!trusted(e))return;const view=show?getView(id):views.get(id);if(!show){if(active===view)hide();return;}if(!view)return;if(active!==view){hide();win.contentView.addChildView(view);active=view;}const size=win.getContentBounds();const x=Math.max(0,Math.min(size.width,Math.round(b.x||0))),y=Math.max(0,Math.min(size.height,Math.round(b.y||0)));view.setBounds({x,y,width:Math.max(0,Math.min(size.width-x,Math.round(b.width||0))),height:Math.max(0,Math.min(size.height-y,Math.round(b.height||0)))});});
+ ipcMain.on('browser:bounds',(e,id,b,show,viewport)=>{if(!trusted(e))return;const view=show?getView(id):views.get(id);if(!show){if(active===view)hide();return;}if(!view)return;if(active!==view){hide();win.contentView.addChildView(view);active=view;}const size=win.getContentBounds();const x=Math.max(0,Math.min(size.width,Math.round(b.x||0))),y=Math.max(0,Math.min(size.height,Math.round(b.y||0)));const width=Math.max(0,Math.min(size.width-x,Math.round(b.width||0))),height=Math.max(0,Math.min(size.height-y,Math.round(b.height||0)));view.setBounds({x,y,width,height});applyViewport(view,viewport,width,height);});
  ipcMain.handle('browser:capture',async(e,id)=>{if(!trusted(e))throw Error('Access denied');const v=views.get(id);if(!v)throw Error('Open a browser page first');return capture(v,id);});
  ipcMain.on('browser:close',(e,id)=>{if(!trusted(e))return;const v=views.get(id);if(v){if(active===v)hide();v.webContents.close();views.delete(id);}});
  ipcMain.on('browser:action',(e,id,action)=>{if(!trusted(e))return;const h=views.get(id)?.webContents.navigationHistory;if(!h)return;if(action==='back'&&h.canGoBack())h.goBack();if(action==='forward'&&h.canGoForward())h.goForward();});
- await win.loadURL('http://127.0.0.1:4317/');
+ await win.loadURL(desktopOrigin+'/');
  win.on('closed',()=>{for(const v of views.values())v.webContents.close();views.clear();win=null;active=null;});
 }
 app.whenReady().then(create).catch(e=>{console.error(e);app.quit();});

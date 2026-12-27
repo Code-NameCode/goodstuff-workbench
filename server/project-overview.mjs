@@ -88,7 +88,7 @@ async function repository(project){
  const commits=(history||'').trimEnd().split(/\r?\n/).filter(Boolean).map(line=>{
   const [id,date,subject]=line.split('\0');return {id,date,subject};
  });
- return {branch:branch?.trim()||'Detached HEAD',remote:webRemote(origin),changes:workingChanges(changes,prefix?.trimEnd()||''),commits};
+ return {branch:branch?.trim()||'Detached HEAD',root:prefix!==null&&!prefix.trim(),remote:webRemote(origin),changes:workingChanges(changes,prefix?.trimEnd()||''),commits};
 }
 
 export async function projectOverview(project,safeFile){

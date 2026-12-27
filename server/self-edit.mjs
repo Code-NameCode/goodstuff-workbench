@@ -29,8 +29,9 @@ function changes(before,after){
 }
 export function createSelfEdit({root,data,db,changed,broadcast,workspace,busy}){
  const home=path.resolve(data,'self-edit'),draft=path.join(home,'source'),baseline=path.join(home,'baseline'),releases=path.join(home,'releases');
- const checkout=path.resolve(process.env.WORKBENCH_SELF_SOURCE||root);
- const deps=path.join(checkout,'node_modules'),bundled=path.join(root,'dist');
+ let checkout=path.resolve(process.env.WORKBENCH_SELF_SOURCE||db.selfEdit?.sourcePath||root);
+ let deps=path.join(checkout,'node_modules');
+ const bundled=path.join(root,'dist');
  const available=()=>fs.existsSync(path.join(checkout,'src/main.jsx'))&&fs.existsSync(path.join(checkout,'package.json'))&&fs.existsSync(path.join(deps,'vite/bin/vite.js'));
  const s=db.selfEdit??={projectId:null,status:'disabled',active:null,previous:null,candidate:null,error:null,log:'',history:[]};
  if(s.status==='building'){s.status='failed';s.error='The previous build was interrupted. Validate your draft again.';}
@@ -39,21 +40,47 @@ export function createSelfEdit({root,data,db,changed,broadcast,workspace,busy}){
  const distFor=id=>id?path.join(releaseDir(id),'dist'):bundled;
  const usable=id=>{try{return fs.existsSync(path.join(distFor(id),'index.html'))}catch{return false}};
  const activeDist=()=>process.env.WORKBENCH_SAFE_MODE==='1'||!usable(s.active)?bundled:distFor(s.active);
- const status=()=>({...s,available:available(),safeMode:process.env.WORKBENCH_SAFE_MODE==='1',busy:!!s.projectId&&busy(s.projectId)});
+ const status=()=>({...s,sourcePath:checkout,sourceLocked:!!process.env.WORKBENCH_SELF_SOURCE,available:available(),safeMode:process.env.WORKBENCH_SAFE_MODE==='1',busy:!!s.projectId&&busy(s.projectId)});
  function requireIdle(){if(s.status==='building'||(s.projectId&&busy(s.projectId)))throw Error('Wait for the current interface run or build to finish.');}
+ function configureSource(location){
+  requireIdle();
+  if(process.env.WORKBENCH_SELF_SOURCE)throw Error('The source path is controlled by WORKBENCH_SELF_SOURCE.');
+  if(typeof location!=='string'||!path.isAbsolute(location.trim()))throw Error('Choose an absolute path to the Workbench source checkout.');
+  let resolved;try{resolved=fs.realpathSync(location.trim());}catch{throw Error('The source folder could not be found.');}
+  if(!['src/main.jsx','package.json','node_modules/vite/bin/vite.js'].every(file=>fs.existsSync(path.join(resolved,file))))throw Error('Choose the Workbench source checkout with its dependencies installed. Run npm install in that folder first.');
+  if(s.candidate?.status==='ready'){supersede();s.status='idle';}
+  checkout=resolved;deps=path.join(checkout,'node_modules');s.sourcePath=checkout;changed();return status();
+ }
+ function ensureDraft(){
+  if(!s.projectId||fs.existsSync(path.join(draft,'src/main.jsx')))return;
+  if(!fs.existsSync(path.join(baseline,'src/main.jsx')))throw Error('The interface draft is incomplete and its baseline is unavailable.');
+  // Repair incomplete managed drafts without replacing any user files.
+  for(const name of allowed){
+   const from=path.join(baseline,name),to=path.join(draft,name);
+   if(fs.existsSync(from))fs.cpSync(from,to,{recursive:true,force:false,errorOnExist:false});
+  }
+  const pkg=path.join(draft,'package.json');
+  if(!fs.existsSync(pkg)&&fs.existsSync(path.join(checkout,'package.json')))fs.copyFileSync(path.join(checkout,'package.json'),pkg);
+ }
  function enable(){
-  if(s.projectId){const p=db.projects.find(p=>p.id===s.projectId&&p.kind==='self');if(p)return p;throw Error('Self-edit project is missing');}
+  if(s.projectId){const p=db.projects.find(p=>p.id===s.projectId&&p.kind==='self');if(p){ensureDraft();return p;}throw Error('Self-edit project is missing');}
   if(!available())throw Error('Self-edit requires the Workbench source checkout and installed dependencies. Set WORKBENCH_SELF_SOURCE to that checkout and restart.');
-  fs.mkdirSync(home,{recursive:true});scan(checkout,baseline);scan(baseline,draft);
-  fs.copyFileSync(path.join(checkout,'package.json'),path.join(draft,'package.json'));
-  fs.writeFileSync(path.join(draft,'README.md'),'# Workbench interface project\n\nEdit src/, public/ or index.html. The host builds an isolated release for explicit review. Do not edit the installed application, server, dependencies or workspace data.\n');
+  fs.mkdirSync(home,{recursive:true});
+  if(!fs.existsSync(path.join(baseline,'src/main.jsx')))scan(checkout,baseline);
+  if(!fs.existsSync(draft))scan(baseline,draft);
+  if(!fs.existsSync(path.join(draft,'package.json')))fs.copyFileSync(path.join(checkout,'package.json'),path.join(draft,'package.json'));
+  if(!fs.existsSync(path.join(draft,'README.md')))fs.writeFileSync(path.join(draft,'README.md'),'# Workbench interface project\n\nEdit src/, public/ or index.html. The host builds an isolated release for explicit review. Do not edit the installed application, server, dependencies or workspace data.\n');
   // Source control is optional; release snapshots and comparisons do not depend on Git.
-  if(spawnSync('git',['init','--quiet','-b','main'],{cwd:draft,timeout:5000}).status===0){
+  if(!fs.existsSync(path.join(draft,'.git'))&&spawnSync('git',['init','--quiet','-b','main'],{cwd:draft,timeout:5000}).status===0){
    spawnSync('git',['add','.'],{cwd:draft,timeout:5000});
    spawnSync('git',['-c','user.name=Workbench','-c','user.email=local@workbench.invalid','commit','-qm','Initial interface'],{cwd:draft,timeout:5000});
   }
   const p={id:randomUUID(),kind:'self',name:'Workbench interface',path:draft,description:'Editable copy of the Workbench frontend',created:now()};
-  db.projects.unshift(p);s.projectId=p.id;s.status='idle';changed();return p;
+  db.projects.unshift(p);s.projectId=p.id;s.status='idle';ensureDraft();changed();return p;
+ }
+ function detach(id){
+  requireIdle();if(s.projectId!==id)throw Error('Interface project not found.');
+  s.projectId=null;s.candidate=null;s.status='disabled';s.error=null;s.log='';
  }
  function decideCandidate(c,action,note){if(c?.cardId)workspace.decide(c.cardId,action,note);}
  function supersede(){if(s.candidate?.status==='ready'){s.candidate.status='superseded';decideCandidate(s.candidate,'reject','Replaced by a newer validation.');}}
@@ -71,6 +98,12 @@ export function createSelfEdit({root,data,db,changed,broadcast,workspace,busy}){
    if(!diff.length){s.status='idle';s.log='No interface changes to validate.';fs.rmSync(dir,{recursive:true,force:true});changed();return status();}
    // Never execute scripts or a build configuration supplied by the editable project.
    fs.copyFileSync(path.join(checkout,'package.json'),path.join(stage,'package.json'));
+   // The frontend imports these read-only, browser-safe modules from the host checkout.
+   // The editable draft never supplies server code to the build.
+   fs.mkdirSync(path.join(stage,'server'),{recursive:true});
+   for(const file of ['chat-time.mjs','inbox-types.mjs','provider-models.mjs']){
+    fs.copyFileSync(path.join(checkout,'server',file),path.join(stage,'server',file));
+   }
    fs.writeFileSync(path.join(stage,'vite.config.mjs'),"import react from '@vitejs/plugin-react'; export default {plugins:[react()],build:{chunkSizeWarningLimit:2000}};\n");
    fs.symlinkSync(deps,path.join(stage,'node_modules'),process.platform==='win32'?'junction':'dir');
    const result=await new Promise((resolve,reject)=>{
@@ -114,5 +147,5 @@ export function createSelfEdit({root,data,db,changed,broadcast,workspace,busy}){
   function read(src){const p=path.join(src,rel);if(!fs.existsSync(p))return '';const st=fs.statSync(p);if(st.size>200000)return '[File too large for text preview]';const b=fs.readFileSync(p);return b.includes(0)?'[Binary file]':b.toString('utf8');}
   return {original:read(sourceFor(c.base)),modified:read(sourceFor(c.id))};
  }
- return {status,enable,build,apply,reject,rollback,diff,activeDist,requireIdle};
+ return {status,configureSource,enable,detach,build,apply,reject,rollback,diff,activeDist,requireIdle,ensureDraft};
 }

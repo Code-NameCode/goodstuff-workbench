@@ -3,6 +3,7 @@ import path from 'node:path';
 import {createHash,randomUUID} from 'node:crypto';
 import {spawnSync} from 'node:child_process';
 import {projectFiles} from './composer.mjs';
+import {isInboxUpdate} from './inbox-types.mjs';
 
 export const digest=value=>createHash('sha256').update(value).digest('hex');
 const now=()=>new Date().toISOString();
@@ -51,13 +52,23 @@ export function createWorkspace({db,findProject,safeFile,changed,broadcast}){
  function card(b){
   findProject(b.projectId);
   const existing=b.key&&db.inbox.find(x=>x.key===b.key);if(existing)return existing;
-  const item={id:randomUUID(),projectId:b.projectId,kind:b.kind,title:clip(b.title,180),summary:clip(b.summary,16000),referenceIds:b.referenceIds||[],runId:b.runId||null,sessionId:b.sessionId||null,path:b.path||null,status:'pending',created:now(),updated:now(),key:b.key||null,...(b.email?{email:b.email}:{})};
+  const item={id:randomUUID(),projectId:b.projectId,kind:b.kind,title:clip(b.title,180),summary:clip(b.summary,16000),referenceIds:b.referenceIds||[],runId:b.runId||null,sessionId:b.sessionId||null,path:b.path||null,status:isInboxUpdate(b)?'unread':'pending',created:now(),updated:now(),key:b.key||null,...(b.email?{email:b.email}:{})};
   db.inbox.unshift(item);changed();broadcast('review.updated',{id:item.id,projectId:item.projectId});return item;
  }
  function decide(id,action,note=''){
   const item=db.inbox.find(x=>x.id===id);if(!item)throw Error('Review item not found');
-  if(!['approve','reject','reopen'].includes(action))throw Error('Invalid review action');
-  item.status=action==='approve'?'approved':action==='reject'?'rejected':'pending';item.decision=clip(note,2000);item.updated=now();changed();broadcast('review.updated',{id,projectId:item.projectId});return item;
+  if(!['approve','reject','reopen','read'].includes(action))throw Error('Invalid review action');
+  if(action==='read'&&!isInboxUpdate(item))throw Error('Only updates can be marked read');
+  if(isInboxUpdate(item)&&['approve','reject'].includes(action))throw Error('Updates can be marked read');
+  item.status=action==='read'?'read':action==='approve'?'approved':action==='reject'?'rejected':isInboxUpdate(item)?'unread':'pending';item.decision=clip(note,2000);item.updated=now();changed();broadcast('review.updated',{id,projectId:item.projectId});return item;
+ }
+ function readUpdates(ids){
+  if(!Array.isArray(ids)||ids.length>100)throw Error('Select up to 100 updates');
+  const items=[...new Set(ids)].map(id=>db.inbox.find(i=>i.id===id));
+  if(items.some(i=>!i||!isInboxUpdate(i)))throw Error('Only updates can be marked read');
+  for(const item of items){item.status='read';item.updated=now();}
+  if(items.length){changed();broadcast('review.updated',{});}
+  return items;
  }
  function artifacts(pid){
   return projectFiles(findProject(pid).path).filter(f=>artifactExt.test(f)).map(f=>{const stat=fs.statSync(safeFile(pid,f));return {path:f,kind:/\.pdf$/i.test(f)?'pdf':/\.ipynb$/i.test(f)?'notebook':'artifact',size:stat.size,updated:new Date(stat.mtimeMs).toISOString()};});
@@ -89,7 +100,7 @@ export function createWorkspace({db,findProject,safeFile,changed,broadcast}){
  }
  function collect(run,baseline,output){
   const pid=run.projectId;
-  if(run.triggerId||['completed','failed','unavailable','stopped','interrupted'].includes(run.status)){
+  if(run.triggerId||['failed','unavailable','interrupted'].includes(run.status)){
    let structured;
    try{structured=JSON.parse(output.trim().replace(/^\s*```(?:json)?\s*|\s*```\s*$/g,''));}catch{}
    const title=structured?.title||run.title||(run.triggerId?'Background run':'Agent run');
@@ -118,5 +129,5 @@ export function createWorkspace({db,findProject,safeFile,changed,broadcast}){
   }
   return db.inbox.filter(i=>i.projectId===pid);
  }
- return {reference,refs,card,decide,artifacts,artifactFile,snapshot,collect,recordFile,scanReviews,diffHunks};
+ return {reference,refs,card,decide,readUpdates,artifacts,artifactFile,snapshot,collect,recordFile,scanReviews,diffHunks};
 }

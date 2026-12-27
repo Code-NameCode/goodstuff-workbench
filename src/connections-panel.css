@@ -1,0 +1,16 @@
+.connector-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:12px}
+.connector-card,.connector-browser,.connector-detail{border:1px solid var(--line);background:var(--panel);border-radius:10px;padding:16px;min-width:0}
+.connector-card-head,.connector-actions,.connector-search{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.connector-card-head{margin-bottom:14px}
+.connector-icon{display:grid;place-items:center;width:36px;height:36px;border-radius:8px;background:var(--raised);color:var(--accent)}
+.connector-card-head small{display:block;margin-top:3px}
+.connector-setup,.connector-browser{display:flex;flex-direction:column;gap:12px}
+.connector-setup{border-top:1px solid var(--line);margin-top:14px;padding-top:14px}
+.connector-setup label{display:grid;gap:4px}
+.connector-uri{overflow-wrap:anywhere;font-size:12px;color:var(--accent)}
+.connector-search input{flex:1;min-width:120px}
+.connector-items{display:grid;gap:4px}
+.connector-items button{text-align:left;padding:8px;border:1px solid var(--line);border-radius:6px}
+.connector-items small{display:block;overflow-wrap:anywhere}
+.connector-detail pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:480px;overflow:auto;font:inherit}
+.connector-error{color:#ef7777;margin-bottom:12px}

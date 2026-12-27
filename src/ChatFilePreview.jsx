@@ -3,17 +3,20 @@ import {FileText,X} from 'lucide-react';
 import {OfficePreview,TextPreview} from './DocumentPreview.jsx';
 import FileOpenActions from './FileOpenActions.jsx';
 import FullscreenPreview from './FullscreenPreview.jsx';
+import DeviceViewport,{ViewportSelector} from './DeviceViewport.jsx';
 
 const PDF=lazy(()=>import('./FilePDF.jsx'));
 
-export function ChatFileCards({files,onOpen}){
+export function ChatFileCards({files,onOpen,sessionId}){
  if(!files.length)return null;
- return <div className="chat-asset-cards">{files.map((file,index)=><button type="button" key={file.id||index} disabled={file.expired} onClick={()=>onOpen(file)}>
-  <FileText size={16}/><span><strong>{file.name}</strong><small>{file.expired?'Expired':file.kind==='artifact'?'Artifact':'Attachment'}</small></span>
+ return <div className="chat-asset-cards">{files.map((file,index)=><button type="button" className={file.kind==='capture'&&!file.expired?'chat-capture-card':undefined} key={file.id||index} disabled={file.expired} onClick={()=>onOpen(file)}>
+  {file.kind==='capture'&&!file.expired&&sessionId?<img className="chat-capture-thumb" src={'/api/session/file?'+new URLSearchParams({session:sessionId,file:file.id})} alt=""/>:<FileText size={16}/>}<span><strong>{file.name}</strong><small>{file.expired?'Expired':file.kind==='capture'?'Webpage screenshot':file.kind==='artifact'?'Artifact':'Attachment'}</small></span>
  </button>)}</div>;
 }
 export default function ChatFilePreview({sessionId,file,close,api,fail}){
  const [data,setData]=useState(null),[error,setError]=useState('');
+ const [viewport,setViewport]=useState('desktop');
+ const responsive=['html','markdown'].includes(file.format);
  const url='/api/session/file?'+new URLSearchParams({session:sessionId,file:file.id});
  useEffect(()=>{
   const request=new AbortController();
@@ -31,7 +34,7 @@ export default function ChatFilePreview({sessionId,file,close,api,fail}){
  },[url,file.format,file.text]);
  return <div className="overlay chat-asset-overlay" onMouseDown={close}>
   <FullscreenPreview title={file.name} className="chat-asset-view" dialog header={control=><header>
-   <FileText size={17}/><h2>{file.name}</h2>{control}<button autoFocus className="icon-btn" aria-label="Close file preview" onClick={close}><X size={17}/></button>
+   <FileText size={17}/><h2>{file.name}</h2>{responsive&&<ViewportSelector value={viewport} onChange={setViewport}/>} {control}<button autoFocus className="icon-btn" aria-label="Close file preview" onClick={close}><X size={17}/></button>
   </header>}>
    {file.kind==='artifact'&&!file.expired&&<FileOpenActions target={{sessionId,fileId:file.id}} api={api} fail={fail}/>}
    <div className="chat-asset-content">
@@ -41,7 +44,7 @@ export default function ChatFilePreview({sessionId,file,close,api,fail}){
     :file.format==='audio'?<audio controls src={url} aria-label={file.name}/>
     :data===null?<p>Loading preview…</p>
     :file.format==='office'?<OfficePreview doc={{...data,path:file.name}}/>
-    :['html','markdown'].includes(file.format)?<TextPreview file={file.name} content={data}/>
+    :responsive?<DeviceViewport mode={viewport}><TextPreview file={file.name} content={data}/></DeviceViewport>
     :<pre>{data}</pre>}
    </div>
   </FullscreenPreview>

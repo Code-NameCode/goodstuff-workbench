@@ -26,7 +26,7 @@ export default function SkillsSettings({api,fail,onUse}){
  }
  return <section className="skills-settings">
   <div className="skills-heading"><h2>Skills</h2><button type="button" className="primary" disabled={busy||!items||!!draft} onClick={()=>setDraft({...empty})}><Plus size={15}/> Add skill</button></div>
-  <div className="skill-manager-row"><BookOpen size={17} aria-hidden="true"/><div><b>/skills</b><p>Use an agent to create, edit, or delete a saved skill.</p></div><button type="button" className="secondary" onClick={onUse}>Use in composer</button></div>
+  <div className="skill-manager-row"><BookOpen size={17} aria-hidden="true"/><div><b>/skill</b><p>Describe a skill in the composer and the agent will save it here for future chats.</p></div><button type="button" className="secondary" onClick={onUse}>Use in composer</button></div>
   {draft&&<form className="skill-editor" onSubmit={event=>{event.preventDefault();mutate(draft.id?'PATCH':'POST',draft);}}>
    <h3>{draft.id?'Edit skill':'Add skill'}</h3>
    <label>Skill name<input required maxLength={64} value={draft.name} onChange={event=>field('name',event.target.value)} placeholder="release-review"/></label>
@@ -63,6 +63,6 @@ export function SkillProposal({proposal,sessionId,api,refresh,fail}){
   {status==='pending'?<>
    {skill&&<><p>{skill.description} · {skill.enabled?'Enabled':'Disabled'}</p><details><summary>Review instructions</summary><pre>{skill.instructions}</pre></details></>}
    <div className="skill-buttons"><button type="button" className="primary" disabled={busy} onClick={()=>resolve('apply')}>{operation==='delete'?'Delete skill':'Save skill'}</button><button type="button" className="secondary" disabled={busy} onClick={()=>resolve('discard')}>Discard</button></div>
-  </>:<p className="sub">{status==='applied'?'Applied to your skill library.':'Discarded.'}</p>}
+  </>:<p className="sub">{status==='applied'?'Saved to your skill library.':'Discarded.'}</p>}
  </section>;
 }

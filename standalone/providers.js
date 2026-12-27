@@ -1,3 +1,6 @@
+import {readChatStream} from './stream.js';
+import {discoverProviderModels,openCodeGoBase,validModelId,maxProviderModels} from '../server/provider-models.mjs';
+
 export const presets=[
  {id:'openrouter',name:'OpenRouter',base:'https://openrouter.ai/api/v1'},
  {id:'openai',name:'OpenAI',base:'https://api.openai.com/v1'},
@@ -6,6 +9,7 @@ export const presets=[
  {id:'deepseek',name:'DeepSeek',base:'https://api.deepseek.com/v1'},
  {id:'groq',name:'Groq',base:'https://api.groq.com/openai/v1'},
  {id:'mistral',name:'Mistral',base:'https://api.mistral.ai/v1'},
+ {id:'opencode-go',name:'OpenCode Go',base:openCodeGoBase},
  {id:'xai',name:'xAI',base:'https://api.x.ai/v1'},
  {id:'custom',name:'Custom OpenAI-compatible endpoint'},
 ];
@@ -29,12 +33,20 @@ export function connectionFrom(form,existing){
  if(fixed.id!=='custom'&&!key)throw Error('Enter your provider API key.');
  if(key&&(!/^[\x21-\x7e]+$/.test(key)||key.length>4096))throw Error('The API key contains invalid characters.');
  const model=form.model.trim();
- if(model.length>180||/[\u0000-\u001f\u007f]/.test(model))throw Error('Enter a valid model ID.');
+ const models=[...new Set([...(form.models||[]),model].map(id=>String(id).trim()).filter(Boolean))];
+ if(!models.length||models.length>maxProviderModels||models.some(id=>!validModelId(id)))throw Error('Add valid model IDs without whitespace.');
  const name=(form.name.trim()||fixed.name).slice(0,80);
- return {id:existing?.id||crypto.randomUUID(),provider:fixed.id,name,base,key,model};
+ const api=form.api||(fixed.id==='anthropic'?'anthropic-messages':'openai-completions');
+ if(!['openai-completions','anthropic-messages'].includes(api))throw Error('Choose a supported API protocol.');
+ let headers={};
+ if(form.headers?.trim()){
+  try{headers=JSON.parse(form.headers);}catch{throw Error('Custom headers must be a JSON object.');}
+  if(!headers||Array.isArray(headers)||typeof headers!=='object'||Object.entries(headers).some(([k,v])=>!/^[A-Za-z0-9-]+$/.test(k)||typeof v!=='string'||/[\r\n]/.test(v)||['authorization','x-api-key','host','content-length'].includes(k.toLowerCase())))throw Error('Invalid custom headers. Use the API key field for authentication.');
+ }else if(sameEndpoint)headers=existing.headers||{};
+ return {id:existing?.id||crypto.randomUUID(),provider:fixed.id,name,base,key,model:model||models[0],models,api,headers,enabled:form.enabled??existing?.enabled??true};
 }
 
-async function jsonRequest(url,{method='GET',headers={},data,signal}={}){
+async function requestResponse(url,{method='GET',headers={},data,signal}={}){
  let result;
  try{
   result=await fetch(url,{method,headers,credentials:'omit',redirect:'error',referrerPolicy:'no-referrer',signal,body:data===undefined?undefined:JSON.stringify(data)});
@@ -47,6 +59,10 @@ async function jsonRequest(url,{method='GET',headers={},data,signal}={}){
   if(result.status===429)throw Error('The provider is rate limiting requests or the account has reached its quota.');
   throw Error(`The provider returned HTTP ${result.status}. Check the endpoint and model ID.`);
  }
+ return result;
+}
+async function jsonRequest(url,options){
+ const result=await requestResponse(url,options);
  try{return await result.json();}catch{throw Error('The provider did not return a JSON response.');}
 }
 
@@ -56,6 +72,10 @@ function headersFor({provider,key}){
 }
 
 export async function listModels(connection){
+ if(connection.provider==='opencode-go'){
+  const models=await discoverProviderModels({baseUrl:connection.base,api:connection.api,apiKey:connection.key,headers:connection.headers});
+  return models.map(m=>m.id);
+ }
  const signal=AbortSignal.timeout(12000);
  const headers=headersFor(connection);
  if(connection.provider==='openrouter')await jsonRequest(connection.base+'/key',{headers,signal});
@@ -65,13 +85,33 @@ export async function listModels(connection){
  return [...new Set(ids)].sort((a,b)=>a.localeCompare(b));
 }
 
-export async function completeChat(connection,messages,signal){
+export async function discoverDraftModels(form,existing){
+ const fixed=presets.find(p=>p.id===form.provider);if(!fixed)throw Error('Choose a provider.');
+ const base=endpoint(fixed.base||form.base);
+ const same=existing?.provider===form.provider&&existing.base===base;
+ const key=form.key.trim()||(same?existing.key:'');
+ let headers=same?existing.headers||{}:{};
+ if(form.headers?.trim()){
+  try{headers=JSON.parse(form.headers);}catch{throw Error('Custom headers must be a JSON object.');}
+  if(!headers||Array.isArray(headers)||typeof headers!=='object'||Object.entries(headers).some(([k,v])=>!/^[A-Za-z0-9-]+$/.test(k)||typeof v!=='string'||/[\r\n]/.test(v)||['authorization','x-api-key','host','content-length'].includes(k.toLowerCase())))throw Error('Invalid custom headers.');
+ }
+ const models=await discoverProviderModels({baseUrl:base,api:form.api,apiKey:key,headers});
+ return models.map(m=>m.id);
+}
+
+export async function completeChat(connection,messages,signal,onUpdate){
  const anthropic=connection.provider==='anthropic';
  const latest=messages.map(({role,content})=>({role,content}));
- const data={model:connection.model,messages:latest,...(anthropic?{max_tokens:4096}:{})};
- const result=await jsonRequest(connection.base+(anthropic?'/messages':'/chat/completions'),{
+ const data={model:connection.model,messages:latest,...(anthropic?{max_tokens:4096}:{}),...(onUpdate?{stream:true}:{})};
+ const response=await requestResponse(connection.base+(anthropic?'/messages':'/chat/completions'),{
   method:'POST',headers:{'Content-Type':'application/json',...headersFor(connection)},data,signal,
  });
+ if(onUpdate&&response.headers.get('content-type')?.includes('text/event-stream')&&response.body){
+  const text=await readChatStream(response,anthropic,onUpdate);
+  if(!text.trim())throw Error('The model returned no text. Choose a model that supports text chat.');
+  return text;
+ }
+ let result;try{result=await response.json();}catch{throw Error('The provider did not return a JSON response.');}
  const text=anthropic?result.content?.filter(part=>part.type==='text').map(part=>part.text).join('\n'):result.choices?.[0]?.message?.content;
  if(typeof text!=='string'||!text.trim())throw Error('The model returned no text. Choose a model that supports text chat.');
  return text;
