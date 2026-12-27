@@ -2,7 +2,7 @@
 
 ## Windows
 
-Install Node.js and run `npm ci`, then `npm run build:windows` on 64-bit Windows. The NSIS installer is written to `release/Goodstuff-Work Setup 0.4.7.exe`.
+Install Node.js and run `npm ci`, then `npm run build:windows` on 64-bit Windows. The NSIS installer is written to `release/Goodstuff-Work Setup 0.4.9.exe`.
 
 The desktop application includes the local workspace server and Pi agent runtime. Configure a provider and at least one model in Settings → Providers, then choose the model in the composer. Provider changes apply on the next turn. Credentials and custom headers are stored using the desktop operating system's encrypted storage. Git and any optional external agent CLIs must be installed separately. The installer is unsigned unless a Windows signing certificate is configured in electron-builder.
 

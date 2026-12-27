@@ -27,6 +27,7 @@ export const ComposerInput=forwardRef(function ComposerInput({value,onChange,pro
  },[]);
 
  useImperativeHandle(ref,()=>({
+  focus(){input.current?.focus();},
   insert(text){const el=input.current;if(!el)return;const a=el.selectionStart,b=el.selectionEnd;const prefix=a>0&&!/\s/.test(value[a-1])?' ':'';const next=value.slice(0,a)+prefix+text+value.slice(b);onChange(next);C(a+prefix.length+text.length);F(true);D('');requestAnimationFrame(()=>{el.focus();el.setSelectionRange(a+prefix.length+text.length,a+prefix.length+text.length);});}
  }),[value,onChange]);
  useEffect(()=>{

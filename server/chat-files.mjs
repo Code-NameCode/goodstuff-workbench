@@ -52,6 +52,13 @@ export function createChatFiles(data){
   fs.writeFileSync(payload(session,file),bytes,{flag:'wx'});
   return file;
  }
+ function saveGeneratedImage(session,bytes,extension,at){
+  if(!Buffer.isBuffer(bytes)||bytes.length>maxFile||!['.png','.jpg','.webp','.gif'].includes(extension))throw Error('Invalid generated image.');
+  const file={id:randomUUID(),name:'Generated image'+extension,format:'image',kind:'generated-image',at,size:bytes.length};
+  fs.mkdirSync(directory(session),{recursive:true});
+  fs.writeFileSync(payload(session,file),bytes,{flag:'wx'});
+  return file;
+ }
  function collect(session,at){
   const dir=generatedDirectory(session);
   let names;
@@ -80,7 +87,7 @@ export function createChatFiles(data){
     changed=true;
    }
    for(const file of message.files||[]){
-    if(file.expired||Date.parse(file.at)>cutoff)continue;
+    if(file.kind==='generated-image'||file.expired||Date.parse(file.at)>cutoff)continue;
     const target=payload(session,file);
     if(regular(target))fs.unlinkSync(target);
     file.expired=true;
@@ -102,5 +109,5 @@ export function createChatFiles(data){
   if(!regular(target)||fs.statSync(target).size>maxFile)throw Error('This file is unavailable or too large');
   return {file,target,mime:mime[path.extname(file.name).toLowerCase()]||'text/plain; charset=utf-8'};
  }
- return {saveUploads,saveCapture,collect,expire,remove,open,generatedDirectory,payload};
+ return {saveUploads,saveCapture,saveGeneratedImage,collect,expire,remove,open,generatedDirectory,payload};
 }

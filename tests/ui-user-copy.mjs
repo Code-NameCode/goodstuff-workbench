@@ -34,6 +34,8 @@ try{
  await input.fill('Copy this message');await input.press('Enter');
  const user=page.locator('article.message.user').last();
  await user.locator('.user-message-bubble').waitFor();
+ const outer=await user.evaluate(el=>{const style=getComputedStyle(el);return {background:style.backgroundColor,padding:style.padding,border:style.borderTopWidth};});
+ assert.deepEqual(outer,{background:'rgba(0, 0, 0, 0)',padding:'0px',border:'0px'});
  assert.equal(await user.locator('.user-message-bubble').getByRole('button',{name:'Copy message'}).count(),0);
  await user.getByRole('button',{name:'Copy message'}).click();
  await user.getByRole('button',{name:'Copied'}).waitFor();

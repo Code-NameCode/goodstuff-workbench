@@ -197,3 +197,9 @@ body{overflow:hidden}
  .button,input,select{min-height:44px}
  .button.icon{width:44px}
 }
+.local-file-actions{display:flex;flex-wrap:wrap;gap:5px}
+.local-file-row{display:flex;align-items:center;gap:8px;text-align:left;overflow-wrap:anywhere}
+.local-file-row .file-type-icon{flex:none;object-fit:contain}
+.local-file-form{display:flex;flex-wrap:wrap;gap:6px}
+.local-file-form input,.local-files textarea{width:100%;min-width:0}
+.local-files textarea{min-height:160px;resize:vertical;font-family:monospace}

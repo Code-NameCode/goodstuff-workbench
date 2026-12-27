@@ -4,7 +4,8 @@ import {House,Folder,BookOpen,Layers,Workflow,Plug,LayoutDashboard,FolderClosed,
 import './style.css';
 import './composer.css';
 import './interface.css';
-import ChatFilePreview,{ChatFileCards} from './ChatFilePreview.jsx';
+import ChatFilePreview,{ChatFileCards,GeneratedChatImages} from './ChatFilePreview.jsx';
+import {Image as ImageIcon} from 'lucide-react';
 import MessageActions from './MessageActions.jsx';
 import AgentActivity,{AgentSpinner,AgentActivityPanel,groupActivityParts} from './AgentActivity.jsx';
 import MessageClamp from './MessageClamp.jsx';
@@ -20,6 +21,8 @@ import {MessageMarkdown} from './DocumentPreview.jsx';
 import GitHubPage from './GitHubPage.jsx';
 import {OfficePreview,TextPreview,isRenderableText} from './DocumentPreview.jsx';
 import FileOpenActions from './FileOpenActions.jsx';
+import FileTypeIcon from './FileTypeIcon.jsx';
+import {FilePlus,FolderPlus,Pencil,Upload} from 'lucide-react';
 import ProjectPreviewActions from './ProjectPreviewActions.jsx';
 import ProjectOverview from './ProjectOverview.jsx';
 import ProjectForm from './ProjectForm.jsx';
@@ -47,6 +50,10 @@ import CommandPalette from './CommandPalette.jsx';
 import MobilePairing from './MobilePairing.jsx';
 import {ReferenceContext,ReferenceChip,ReferenceButton,ReferenceMenu,useReferences,selectionDraft,dragReference,REF_MIME} from './ReferenceContext.jsx';
 import {finishStartup} from './startup.js';
+import CreateTab from './custom-tabs/CreateTab.jsx';
+import CustomTabPanel from './custom-tabs/CustomTabPanel.jsx';
+import {tabIcons} from './custom-tabs/registry.jsx';
+import './custom-tabs/custom-tabs.css';
 const Editor=lazy(()=>import('./Editor.jsx').then(m=>({default:m.Editor})));
 const DiffEditor=lazy(()=>import('./Editor.jsx').then(m=>({default:m.DiffEditor})));
 const uid=()=>crypto.randomUUID();
@@ -125,6 +132,7 @@ function App(){
  const [modal,setModal]=useState(''),[menu,setMenu]=useState(false),[collapsed,setCollapsed]=useState({});
  useEffect(()=>window.workbenchDesktop?.onPairPhone?.(()=>setModal('mobile-pair')),[]);
  const [draft,setDraft]=useState(''),[agent,setAgent]=useState('pi'),[busy,setBusy]=useState(false),[search,setSearch]=useState('');
+ const [imageMode,setImageMode]=useState(false);
  const [model,setModel]=useState(()=>getStored('wb-models',{}).pi||''),[mode,setMode]=useState('build');
  const [providerRevision,setProviderRevision]=useState(0);
  const [effort,setEffort]=useState(()=>getStored('wb-codex-effort',''));
@@ -216,7 +224,7 @@ function App(){
   refresh();let stopped=false,timer;
   function open(){if(stopped)return;const ws=new WebSocket((location.protocol==='https:'?'wss:':'ws:')+'//'+location.host+'/ws');socket.current=ws;
    ws.onopen=()=>{setConnected(true);refresh();};
-   ws.onmessage=e=>{const m=JSON.parse(e.data);if(m.type==='browser.agent'){const t=m.payload;setTabs(old=>old.some(x=>x.id===t.id)?old.map(x=>x.id===t.id?{...x,...t}:x):[...old,t]);if(currentScope.current.sessionId===t.sessionId){setActive(t.id);setRight(true);setMobileDock(window.innerWidth<=900);}}if(m.type==='self.applied'){if(!import.meta.env.DEV){sessionStorage.setItem('wb-reload-page','Self edit');location.reload();}return;}if(m.type==='state')setState(old=>({...old,...m.payload}));if(m.type==='agent.output'){const {sessionId,messageIndex,message}=m.payload;setState(old=>({...old,sessions:old.sessions.map(s=>s.id!==sessionId?s:{...s,messages:s.messages.map((item,index)=>index===messageIndex?message:item)})}));}if(m.type==='connections')setState(old=>({...old,connections:m.payload}));if(m.type==='activity'||m.type==='runLog')setActivity(a=>({...a,[m.payload.sessionId]:[...(a[m.payload.sessionId]||[]),m.payload].slice(-100)}));for(const fn of listeners.current)fn(m);};
+   ws.onmessage=e=>{const m=JSON.parse(e.data);if(m.type==='files.changed')window.dispatchEvent(new CustomEvent('workbench-files-changed',{detail:m.payload}));if(m.type==='browser.agent'){const t=m.payload;setTabs(old=>old.some(x=>x.id===t.id)?old.map(x=>x.id===t.id?{...x,...t}:x):[...old,t]);if(currentScope.current.sessionId===t.sessionId){setActive(t.id);setRight(true);setMobileDock(window.innerWidth<=900);}}if(m.type==='self.applied'){if(!import.meta.env.DEV){sessionStorage.setItem('wb-reload-page','Self edit');location.reload();}return;}if(m.type==='state')setState(old=>({...old,...m.payload}));if(m.type==='agent.output'){const {sessionId,messageIndex,message}=m.payload;setState(old=>({...old,sessions:old.sessions.map(s=>s.id!==sessionId?s:{...s,messages:s.messages.map((item,index)=>index===messageIndex?message:item)})}));}if(m.type==='connections')setState(old=>({...old,connections:m.payload}));if(m.type==='activity'||m.type==='runLog')setActivity(a=>({...a,[m.payload.sessionId]:[...(a[m.payload.sessionId]||[]),m.payload].slice(-100)}));for(const fn of listeners.current)fn(m);};
    ws.onclose=()=>{setConnected(false);if(!stopped){refresh();timer=setTimeout(open,2000);}};
   }open();return()=>{stopped=true;clearTimeout(timer);socket.current?.close();};
  },[refresh]);
@@ -225,8 +233,8 @@ function App(){
  useEffect(()=>{if(connected)setTabs(current=>current.filter(tab=>!tab.projectId||state.projects.some(project=>project.id===tab.projectId)));},[connected,state.projects]);
  useEffect(()=>{if(connected&&sessionId&&!state.sessions.some(item=>item.id===sessionId)){setSessionId(null);if(page==='Session')setPage('New session');}},[connected,sessionId,state.sessions,page]);
  useEffect(()=>{
-  const savedTabs=tabs.filter(tab=>!tab.projectPreview);
-  const savedActive=savedTabs.some(tab=>tab.id===active)?active:null;
+  const savedTabs=tabs.filter(tab=>!tab.projectPreview&&tab.type!=='custom-create');
+  const savedActive=tabs.some(tab=>tab.id===active&&tab.projectPreview)?null:active;
   for(const [k,v] of Object.entries({project:projectId,left,right,width,tabs:savedTabs,active:savedActive}))localStorage.setItem('wb-'+k,JSON.stringify(v));
  },[projectId,left,right,width,tabs,active]);
  useEffect(()=>{
@@ -234,7 +242,7 @@ function App(){
   const valid=tabs.filter(t=>t.type!=='email'&&state.projects.some(p=>p.id===t.projectId)).map(t=>t.type==='pdf'?{...t,type:'files',title:'Files'}:t);
   const current=valid.filter(t=>t.projectId===project.id);
   if(!current.length){const t={id:uid(),type:'files',title:'Files',projectId:project.id,...(project.name==='Workbench Studio'&&project.description==='Starter workspace'?{file:'src/index.ts',expanded:{'':true,src:true}}:{})};setTabs([...valid,t]);setActive(t.id);}
-  else{if(valid.length!==tabs.length||tabs.some(t=>t.type==='pdf'))setTabs(valid);if(!current.some(t=>t.id===active))setActive(current[0].id);}
+  else{if(valid.length!==tabs.length||tabs.some(t=>t.type==='pdf'))setTabs(valid);if(!current.some(t=>t.id===active)&&!(state.customTabs||[]).some(t=>t.id===active&&t.projectId===project.id))setActive(current[0].id);}
  },[project?.id,state.projects.length]);
  useEffect(()=>{const key=e=>{if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k'){e.preventDefault();setModal('palette');}if(e.key==='Escape'){setPreviewFile(null);setModal('');setMenu(false);}};window.addEventListener('keydown',key);return()=>window.removeEventListener('keydown',key);},[]);
  function go(p){
@@ -249,7 +257,7 @@ function App(){
  function resetComposer(){uploadScope.current++;setDraft('');setSelectedSkills([]);setAttachments([]);setSelectedRefs([]);}
  function newSession(){window.workbenchDesktop?.stopSpeaking?.();window.speechSynthesis?.cancel();setFull(false);setMode('build');resetComposer();go('New session');}
  function selectSession(s){window.workbenchDesktop?.stopSpeaking?.();window.speechSynthesis?.cancel();setPreviewFile(null);if(s.projectId!==project?.id){setRight(false);setFull(false);setMobileDock(false);}const browser=tabs.findLast(t=>t.type==='browser'&&t.sessionId===s.id);if(browser){setActive(browser.id);setRight(true);setFull(false);setMobileDock(window.innerWidth<=900);}setMobileNav(false);setAgent(s.agent);setModel(s.model||'');setEffort(s.effort||'');setMode(s.mode||'build');setProjectId(s.projectId??'');setSessionId(s.id);setPage('Session');resetComposer();}
- function addTab(type,options={}){const pid=options.projectId||project?.id;if(!pid)return;const t={id:uid(),type,title:kinds.find(k=>k[0]===type)?.[1]||type,projectId:pid,...options};setTabs(ts=>[...ts,t]);setActive(t.id);setRight(true);setFull(false);setMobileDock(window.innerWidth<=900);setMenu(false);return t;}
+ function addTab(type,options={}){const pid=options.projectId||project?.id;if(!pid)return;const t={id:uid(),type,title:type==='custom-create'?'Add New':kinds.find(k=>k[0]===type)?.[1]||type,projectId:pid,...options};setTabs(ts=>[...ts,t]);setActive(t.id);setRight(true);setFull(false);setMobileDock(window.innerWidth<=900);setMenu(false);return t;}
  function openChatBrowser(url){
   const t={id:uid(),type:'browser',title:'Browser',projectId:project?.id??null,url};
   setTabs(ts=>[...ts,t]);setActive(t.id);setRight(true);setFull(false);setMobileDock(window.innerWidth<=900);
@@ -301,6 +309,17 @@ function App(){
  async function submit(){
   messagesRef.current?.follow();
   if((!draft.trim()&&!visibleSkills.length)||busy||(page==='Session'&&session?.status==='running'))return;setBusy(true);
+  if(imageMode){
+   try{
+    if(!draft.trim()||draft.trim().length>1000)throw Error('Enter an image description of up to 1,000 characters.');
+    if(attachments.length||visibleSkills.length||selectedRefs.some(r=>r.projectId===project?.id))throw Error('Remove attachments, skills and references before generating an image.');
+    await flushEdits();
+    const result=await api('image-generation','POST',{sessionId:page==='Session'?session?.id:undefined,projectId:project?.id??null,prompt:draft,agent});
+    if(page!=='Session')selectSession(result);
+    setDraft('');await refresh();
+   }catch(e){fail(e);}finally{setBusy(false);}
+   return;
+  }
   let text=draft,selectedMode=mode;const command=text.match(/^\s*\/(plan|build)(?:\s+|$)/);if(command){selectedMode=command[1];text=text.slice(command[0].length);if(!text.trim()){setMode(selectedMode);setDraft('');setBusy(false);return;}}
   const refIds=selectedRefs.filter(r=>r.projectId===project?.id).map(r=>r.id);
   const prompt=[...visibleSkills.map(skill=>'/'+skill.name),text].filter(Boolean).join(' ');
@@ -321,9 +340,24 @@ function App(){
   }catch(error){fail(error);}
  }
  const side=state.sessions.filter(s=>!search||s.title.toLowerCase().includes(search.toLowerCase()));
- const visibleTabs=tabs.filter(t=>(t.projectId??null)===(project?.id??null)&&kinds.some(([kind])=>kind===t.type)&&(project||t.type==='browser'));
+ const customRecords=(state.customTabs||[]).filter(t=>t.projectId===project?.id);
+ const customViews=customRecords.map(t=>({id:t.id,type:'custom',title:t.name,projectId:t.projectId,custom:t}));
+ const visibleTabs=[...tabs.filter(t=>(t.projectId??null)===(project?.id??null)&&(t.type==='custom-create'||kinds.some(([kind])=>kind===t.type))&&(project||t.type==='browser')),...customViews];
+ function mergeCustom(record){setState(old=>({...old,customTabs:[...(old.customTabs||[]).filter(t=>t.id!==record.id),record]}));return record;}
+ async function createCustom(options){
+  const record=await api('custom-tabs','POST',{projectId:project.id,...options});
+  mergeCustom(record);setTabs(old=>old.filter(t=>t.type!=='custom-create'||t.projectId!==project.id));setActive(record.id);
+ }
+ async function updateCustom(record,operations){return mergeCustom(await api('custom-tabs','PATCH',{projectId:record.projectId,id:record.id,revision:record.revision,payload:{operations}}));}
+ async function refreshCustom(){const records=await api('custom-tabs?project='+encodeURIComponent(project.id));setState(old=>({...old,customTabs:[...(old.customTabs||[]).filter(t=>t.projectId!==project.id),...records]}));return records;}
+ async function deleteCustom(record){
+  if(!confirm('Delete '+record.name+' permanently?'))return;
+  try{await api('custom-tabs','DELETE',{projectId:record.projectId,id:record.id,revision:record.revision});setState(old=>({...old,customTabs:(old.customTabs||[]).filter(t=>t.id!==record.id)}));if(active===record.id)setActive(tabs.find(t=>t.projectId===record.projectId)?.id||null);}
+  catch(e){fail(e);await refreshCustom().catch(()=>{});}
+ }
  const pinnedTabs=visibleTabs.filter(t=>t.pinned&&t.id!==active&&!phone&&t.type!=='browser');
  const activeTab=visibleTabs.find(t=>t.id===active);
+ useEffect(()=>{if(connected&&project&&active&&!visibleTabs.some(t=>t.id===active)&&visibleTabs.length)setActive(visibleTabs[0].id);},[connected,project?.id,active,visibleTabs.map(t=>t.id).join(',')]);
  const pinActive=()=>{if(activeTab&&activeTab.type!=='browser'&&activeTab.type!=='terminal')setTabs(ts=>ts.map(t=>t.id===active?{...t,pinned:!t.pinned}:t));};
  const compact=()=>{setRight(false);setFull(false);setMobileDock(false);};
  const sidebarProject=(p,withSessions=true)=><div key={p.id}><div className="project-sidebar-row"><button className={'project-row '+(project?.id===p.id?'current':'')} onClick={()=>{if(project?.id!==p.id||!['New session','Session'].includes(page)){newSession();setProjectId(p.id);}if(withSessions)setCollapsed(c=>({...c,[p.id]:!c[p.id]}));}}><ProjectIcon project={p}/><span>{p.name}</span>{withSessions&&state.sessions.some(s=>s.projectId===p.id)&&(collapsed[p.id]?<ChevronRight size={13}/>:<ChevronDown size={13}/>)}</button><button type="button" className={'project-pin '+(p.pinned?'is-pinned':'')} aria-label={(p.pinned?'Unpin ':'Pin ')+p.name} aria-pressed={!!p.pinned} title={p.pinned?'Unpin project':'Pin project'} onClick={()=>pinProject(p)}>{p.pinned?<PinOff size={13}/>:<Pin size={13}/>}</button></div>
@@ -381,7 +415,7 @@ function App(){
      </div>:<ChatHistory key={sessionId} ref={messagesRef} sessionKey={sessionId} positions={scrollPositions}>
       {session?.messages.map((message,index)=><article className={'message '+message.role} key={index}
        {...(message.role==='user'?{'data-chat-turn':true,'data-chat-label':message.text?.slice(0,100)}:{})}>
-       {message.role!=='user'&&<div className="message-meta"><small>{message.role==='system'?'System':state.agents.find(item=>item.id===session.agent)?.name||'Agent'}</small><MessageTime at={message.at}/></div>}
+       {message.role!=='user'&&<div className="message-meta"><small>{message.role==='system'?'System':message.imageGeneration?'Pollinations':state.agents.find(item=>item.id===session.agent)?.name||'Agent'}</small><MessageTime at={message.at}/></div>}
        <div className={message.role==='user'?'user-message-bubble':'message-body'}>
        <MessageClamp forceOpen={message.role!=='user'||message.events?.some(event=>event.permissionId&&event.status==='running')}>
          {message.role==='user'?<div className="user-message-text">{message.text}</div>:message.parts?.length ? groupActivityParts(message.parts,message.events||[]).map((part,partIndex,groups)=>part.type==='text'
@@ -390,30 +424,35 @@ function App(){
           : <><AgentActivity events={message.events}/>{message.text&&<StreamingText text={message.text} streaming={session.status==='running'&&index===session.messages.length-1}>{text=><MessageMarkdown text={text} onOpenBrowser={openChatBrowser}/>}</StreamingText>}</>}
        </MessageClamp>
        {message.role==='user'&&<MessageTime at={message.at}/>}
+       {message.imageGeneration?.warning&&<p className="image-save-warning" role="status">{message.imageGeneration.warning}</p>}
+       {['failed','cancelled'].includes(message.imageGeneration?.status)&&<button className="image-retry" onClick={()=>{if(draft.trim()&&!confirm('Replace the current draft with this image prompt?'))return;setDraft(message.imageGeneration.prompt);setImageMode(true);composerRef.current?.focus();}}>Use prompt again</button>}
        {message.skillChange&&<SkillProposal key={message.skillChange.id} proposal={message.skillChange} sessionId={session.id} api={api} refresh={refresh} fail={fail}/>}
+         <GeneratedChatImages sessionId={session.id} files={message.files||[]} onOpen={file=>setPreviewFile({...file,sessionId:session.id})}/>
          <ChatFileCards sessionId={session.id} files={[...(message.files||[]),...(message.attachments||[]).map(file=>({...file,format:'legacy'})),...(message.expiredAttachments||[]).map(name=>({name,expired:true}))]} onOpen={file=>setPreviewFile({...file,sessionId:session.id})}/>
        {message.referenceIds?.length>0&&<div className="reference-strip">{message.referenceIds.map(id=>state.references?.find(item=>item.id===id)).filter(Boolean).map(reference=><ReferenceChip key={reference.id} reference={reference}/>)}</div>}
        </div>
        {!(message.role==='assistant'&&session.status==='running'&&index===session.messages.length-1)&&<MessageActions message={message} title={session.title} fail={fail}/>}
       </article>)}
-      {session?.status==='running'&&<div className="agent-running" role="status"><AgentSpinner/>Agent is running…</div>}
+      {session?.status==='running'&&<div className="agent-running" role="status"><AgentSpinner/>{session.imageGenerating?'Generating image…':'Agent is running…'}</div>}
      </ChatHistory>}
      {page==='New session'&&<div className="quick-actions" role="group" aria-label="Quick actions">
       {quickActions.map(({label,icon:Icon,prompt})=><button key={label} type="button" onClick={()=>composerRef.current?.insert(prompt)}><Icon size={15} aria-hidden="true"/>{label}</button>)}
      </div>}
-     <div className="composer-wrap"><div className={'composer '+(dropActive?'drop-active':'')} onDragOver={e=>{if(e.dataTransfer.types.includes(REF_MIME)){e.preventDefault();setDropActive(true);}}} onDragLeave={e=>{if(!e.currentTarget.contains(e.relatedTarget))setDropActive(false)}} onDrop={receiveDrop}>
+     <div className="composer-wrap"><div className={'composer '+(dropActive?'drop-active ':'')+(imageMode?'image-mode':'')} onDragOver={e=>{if(e.dataTransfer.types.includes(REF_MIME)){e.preventDefault();setDropActive(true);}}} onDragLeave={e=>{if(!e.currentTarget.contains(e.relatedTarget))setDropActive(false)}} onDrop={receiveDrop}>
       {page==='New session'&&<div className="composer-project-row"><ComposerProjectSelector projects={state.projects} value={project?.id??''} onChange={id=>{uploadScope.current++;setRight(false);setFull(false);setMobileDock(false);setAttachments([]);setSelectedRefs([]);setProjectId(id);}} onCreate={()=>setModal('project')}/></div>}
-      {selectedRefs.some(r=>r.projectId===project?.id)&&<div className="reference-strip">{selectedRefs.filter(r=>r.projectId===project?.id).map(r=><ReferenceChip key={r.id} reference={r} remove={()=>setSelectedRefs(rs=>rs.filter(x=>x.id!==r.id))}/>)}</div>}{visibleSkills.length>0&&<div className="skill-strip">{visibleSkills.map(skill=><button key={skill.name} type="button" aria-label={'Remove skill '+skill.name} onClick={()=>setSelectedSkills(current=>current.filter(item=>item!==skill))}><span>/{skill.name}</span><X size={13}/></button>)}</div>}<ComposerInput onSkill={name=>addSkill(name,project?.id)} ref={composerRef} value={draft} onChange={setDraft} projectId={project?.id} placeholder={'Ask '+(state.agents.find(a=>a.id===agent)?.name||'Codex')+' to do anything...'} api={api} onMode={setMode} submit={submit} onReference={r=>r.kind==='pdf-file'?attachFile({projectId:project.id,path:r.path}).catch(fail):attachReference(r)}/>
+      {selectedRefs.some(r=>r.projectId===project?.id)&&<div className="reference-strip">{selectedRefs.filter(r=>r.projectId===project?.id).map(r=><ReferenceChip key={r.id} reference={r} remove={()=>setSelectedRefs(rs=>rs.filter(x=>x.id!==r.id))}/>)}</div>}{visibleSkills.length>0&&<div className="skill-strip">{visibleSkills.map(skill=><button key={skill.name} type="button" aria-label={'Remove skill '+skill.name} onClick={()=>setSelectedSkills(current=>current.filter(item=>item!==skill))}><span>/{skill.name}</span><X size={13}/></button>)}</div>}<ComposerInput onSkill={name=>addSkill(name,project?.id)} ref={composerRef} value={draft} onChange={setDraft} projectId={project?.id} placeholder={imageMode?'Describe the image you want to generate…':'Ask '+(state.agents.find(a=>a.id===agent)?.name||'Codex')+' to do anything...'} api={api} onMode={setMode} submit={submit} onReference={r=>r.kind==='pdf-file'?attachFile({projectId:project.id,path:r.path}).catch(fail):attachReference(r)}/>
       {attachments.length>0&&<div className="attachment-list">{attachments.map((a,i)=><button key={i} onClick={()=>setAttachments(x=>x.filter((_,j)=>i!==j))}>{a.name} ×</button>)}</div>}
+      {imageMode&&<div className="image-mode-hint">Image mode · Prompts are sent to Pollinations</div>}
       <div className="compose-tools">
        <div className="composer-context">
+        <button type="button" className={"icon-btn image-mode-toggle "+(imageMode?"selected":"")} aria-label="Generate images" aria-pressed={imageMode} title="Generate images with Pollinations" onClick={()=>{setImageMode(!imageMode);composerRef.current?.focus();}}><ImageIcon size={17}/></button>
         <IconButton icon={Paperclip} label="Attach file" onClick={()=>fileInput.current?.click()}/><input hidden type="file" multiple accept={attachmentTypes} ref={fileInput} onChange={attach}/>
 
          <ModelSelector effort={effort} onEffort={changeEffort} agent={agent} agents={state.agents} model={model} models={agent==='pi'?models:modelPreferences[agent] ?? models} changeAgent={changeAgent} changeModel={changeModel} canChangeAgent={page==='New session'} onConfigure={()=>{setSettingsSection('Providers');go('Settings');}}/>
        </div>
        <div className="composer-settings">
         <Picker label="Mode" icon={<ListChecks size={14}/>} value={mode} options={[{value:'plan',label:'Plan',detail:'Read-only planning'},{value:'build',label:'Auto-edit',detail:'Build with agent permissions'}]} onChange={setMode}/>
-        {session?.status==='running'&&page==='Session'?<button className="send-btn stop-btn" aria-label="Stop agent" title="Stop agent" onClick={()=>api('session/action','POST',{id:session.id,action:'stop'}).catch(fail)}><Square size={15} fill="currentColor"/></button>:<button className="send-btn" disabled={(!draft.trim()&&!visibleSkills.length)||busy} onClick={submit} aria-label="Send message" title="Send (Enter)"><ArrowUp size={19} strokeWidth={2.2}/></button>}
+        {session?.status==='running'&&page==='Session'?<button className="send-btn stop-btn" aria-label={session?.imageGenerating?"Stop image generation":"Stop agent"} title={session?.imageGenerating?"Stop image generation":"Stop agent"} onClick={()=>api('session/action','POST',{id:session.id,action:'stop'}).catch(fail)}><Square size={15} fill="currentColor"/></button>:<button className="send-btn" disabled={(!draft.trim()&&!visibleSkills.length)||busy} onClick={submit} aria-label={imageMode?"Generate image":"Send message"} title={imageMode?"Generate image (Enter)":"Send (Enter)"}><ArrowUp size={19} strokeWidth={2.2}/></button>}
        </div>
       </div></div>
       <div className="composer-hint"><div className="composer-shortcuts"><button title="Insert skill command" aria-label="Insert skill command" onClick={()=>composerRef.current?.insert('/')}>/</button><button title="Insert file reference" aria-label="Insert file reference" onClick={()=>composerRef.current?.insert('@')}>@</button></div><span className="spacer"/>{project&&<span className="composer-branch" title={project.path}><GitBranch size={12}/>{branchLabel}</span>}</div>
@@ -444,8 +483,10 @@ function App(){
     </div>}
    </div>
   </main>
-  {<aside className="dock" style={{display:dockShown&&(project||activeTab?.type==='browser')?undefined:"none"}}><div className="resize-handle" onPointerDown={drag}/><div className="dock-bar"><IconButton icon={PanelRightClose} label="Collapse panel" onClick={compact}/><div className="dock-tabs">{visibleTabs.map(t=>{const I=kinds.find(k=>k[0]===t.type)?.[2]||Folder;return <div className={'dock-tab '+(active===t.id?'tab-active':'')} key={t.id}><button className="dock-tab-label" aria-pressed={active===t.id} onClick={()=>setActive(t.id)} title={t.title}><I size={13}/><span>{t.title}</span>{t.pinned&&<Pin size={10}/>}</button><button className="tab-close" aria-label={'Close '+t.title} onClick={()=>closeTab(t)}><X size={11}/></button></div>})}</div><div className="menu-anchor"><IconButton icon={Plus} label="Add panel" onClick={()=>setMenu(!menu)}/>{menu&&<div className="dropdown">{kinds.map(([type,n,I])=><button key={type} onClick={()=>addTab(type)}><I size={15}/>{n}</button>)}</div>}</div><IconButton icon={activeTab?.pinned?PinOff:Pin} label={activeTab?.pinned?'Unpin pane':'Pin pane for pair mode'} onClick={pinActive} disabled={!activeTab||['browser','terminal'].includes(activeTab.type)||phone}/><IconButton icon={full?Minimize2:Maximize2} label={full?'Restore panel':'Expand panel'} onClick={()=>setFull(!full)}/></div>
+  {<aside className="dock" style={{display:dockShown&&(project||activeTab?.type==='browser')?undefined:"none"}}><div className="resize-handle" onPointerDown={drag}/><div className="dock-bar"><IconButton icon={PanelRightClose} label="Collapse panel" onClick={compact}/><div className="dock-tabs">{visibleTabs.map(t=>{const I=t.type==='custom'?tabIcons[t.custom.icon]||Folder:t.type==='custom-create'?Plus:kinds.find(k=>k[0]===t.type)?.[2]||Folder;return <div className={'dock-tab '+(active===t.id?'tab-active':'')} key={t.id}><button className="dock-tab-label" aria-pressed={active===t.id} onClick={()=>setActive(t.id)} title={t.title}><I size={13}/><span>{t.title}</span>{t.pinned&&<Pin size={10}/>}</button><button className="tab-close" aria-label={(t.type==='custom'?'Delete ':'Close ')+t.title} onClick={()=>t.type==='custom'?deleteCustom(t.custom):closeTab(t)}><X size={11}/></button></div>})}</div><div className="menu-anchor"><IconButton icon={Plus} label="Add panel" onClick={()=>setMenu(!menu)}/>{menu&&<div className="dropdown">{[...kinds,['custom-create','Add New',Plus]].map(([type,n,I])=><button key={type} onClick={()=>{if(type==='custom-create'){setMenu(false);openWorkspaceTool(type);}else addTab(type);}}><I size={15}/>{n}</button>)}</div>}</div><IconButton icon={activeTab?.pinned?PinOff:Pin} label={activeTab?.pinned?'Unpin pane':'Pin pane for pair mode'} onClick={pinActive} disabled={!activeTab||['browser','terminal','custom','custom-create'].includes(activeTab.type)||phone}/><IconButton icon={full?Minimize2:Maximize2} label={full?'Restore panel':'Expand panel'} onClick={()=>setFull(!full)}/></div>
    <div className={'dock-body '+(pinnedTabs.length?'pair-active':'')} >{visibleTabs.map(t=><div key={t.id} className={'tab-body '+(active===t.id?'active-pane':'pinned-pane')} style={{display:active===t.id||pinnedTabs.some(p=>p.id===t.id)?'flex':'none'}}>{pinnedTabs.length>0&&<div className="pair-label"><span>{t.title}</span><span className="spacer"/>{t.pinned&&<button className="icon-btn" aria-label={'Unpin '+t.title} onClick={()=>setTabs(ts=>ts.map(x=>x.id===t.id?{...x,pinned:false}:x))}><PinOff size={13}/></button>}</div>}
+    {t.type==='custom-create'&&<CreateTab create={createCustom}/>}
+    {t.type==='custom'&&<CustomTabPanel key={t.id} tab={t.custom} update={updateCustom} refresh={refreshCustom}/>}
     {t.type==='files'&&<FilePanel tab={t} project={project} fail={fail} active={active===t.id&&dockShown&&(!phone||mobileDock||full)} onOpenPreview={url=>openProjectPreview(t.projectId,url)} update={patch=>setTabs(ts=>ts.map(x=>x.id===t.id?{...x,...patch}:x))}/>}
     {t.type==='terminal'&&<Terminal tab={t} projectId={t.projectId} subscribe={subscribe} send={send} visible={active===t.id&&dockShown}/>}
     {t.type==='browser'&&<BrowserPanel tab={t} home={browserHome} fail={fail} visible={active===t.id&&dockShown&&!modal&&!refMenu&&!previewFile&&!fullscreenArtifact} projectId={t.projectId} update={patch=>setTabs(ts=>ts.map(x=>x.id===t.id?{...x,...patch}:x))}/>}
@@ -486,18 +527,79 @@ function FilePanel({tab,project,fail,update,active,onOpenPreview}){
  const refs=useReferences(),[selection,selectRange]=useState(null),[source,setSource]=useState(false);
  const [explorerPath,setExplorerPath]=useState(tab.file||'');
  const [entries,E]=useState({}),[expanded,X]=useState(()=>tab.expanded||{ '':true });
+ const [operation,setOperation]=useState(null),[itemName,setItemName]=useState(''),[busy,setBusy]=useState(false),[operationError,setOperationError]=useState('');
+ const uploadInput=useRef(null);
  const live=useLiveDocument({projectId:project.id,tabId:tab.id,api,fail}),doc=live.doc,file=doc?.path;
  async function list(p){try{const d=await api('files?project='+project.id+'&path='+encodeURIComponent(p));E(v=>({...v,[p]:d.entries||[]}));}catch(e){fail(e);}}
  useEffect(()=>{list('');for(const [p,v] of Object.entries(expanded))if(p&&v)list(p);},[project.id]);
+ useEffect(()=>{const refresh=event=>{if(event.detail.projectId!==project.id)return;list('');for(const [p,v] of Object.entries(expanded))if(p&&v)list(p);};window.addEventListener('workbench-files-changed',refresh);return()=>window.removeEventListener('workbench-files-changed',refresh);},[project.id,expanded]);
  const renderable=isRenderableText(file);
  async function open(p){setExplorerPath(p);if(await live.open(p)){setSource(false);selectRange(null);update({file:p});}}
  useEffect(()=>{if(tab.file&&tab.file!==file)open(tab.file);},[project.id,tab.file]);
  function toggle(p){setExplorerPath(p);if(!expanded[p]&&!entries[p])list(p);const n={...expanded,[p]:!expanded[p]};X(n);update({expanded:n});}
- function tree(p,depth=0){return (entries[p]||[]).map(e=>{const f=p?p+'/'+e.name:e.name;const draft={projectId:project.id,kind:'file',title:f,locator:{path:f}};return <React.Fragment key={f}><button className={'tree-row '+(explorerPath===f?'tree-active':'')} style={{paddingLeft:12+depth*15}} onClick={()=>e.directory?toggle(f):open(f)} draggable={!e.directory&&!/\.pdf$/i.test(f)} onDragStart={e2=>!e.directory&&dragReference(e2,draft)} onContextMenu={e2=>!e.directory&&!/\.pdf$/i.test(f)&&refs.menu(e2,draft)}>{e.directory?(expanded[f]?<ChevronDown size={13}/>:<ChevronRight size={13}/>):<span className="tree-gap"/>}{e.directory?<Folder size={15}/>:<FileCode size={15}/>}<span>{e.name}</span></button>{e.directory&&expanded[f]&&tree(f,depth+1)}</React.Fragment>});}
+ const parentOf=p=>p.split('/').slice(0,-1).join('/');
+ const selectedEntry=(entries[parentOf(explorerPath)]||[]).find(e=>e.name===explorerPath.split('/').at(-1));
+ const selectedDirectory=selectedEntry?.directory?explorerPath:parentOf(explorerPath);
+ function begin(action,path=explorerPath){setOperation({action,path});setItemName(action==='rename'?path.split('/').at(-1):'');setOperationError('');}
+ async function uploadFiles(event){
+  const files=[...event.target.files];event.target.value='';if(!files.length)return;
+  setBusy(true);
+  try{
+   for(const file of files){
+    if(file.size>2_500_000)throw Error(file.name+' exceeds the 2.5 MB upload limit.');
+    const content=await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(String(reader.result).split(',')[1]);reader.onerror=reject;reader.readAsDataURL(file);});
+    await api('files/manage','POST',{projectId:project.id,path:(selectedDirectory?selectedDirectory+'/':'')+file.name,action:'upload-file',content});
+   }
+  }catch(error){fail(error);}finally{await list(selectedDirectory);setBusy(false);}
+ }
+ async function manage(event){
+  event.preventDefault();if(!operation||busy)return;
+  const {action,path}=operation;
+  if(action!=='delete'&&(!itemName.trim()||/[\\/]/.test(itemName))){setOperationError('Enter a single file or folder name.');return;}
+  const destination=action.startsWith('create-')?(path?path+'/':'')+itemName.trim():path;
+  const affected=file&&(file===path||file.startsWith(path+'/'))&&!action.startsWith('create-');
+  if(affected&&doc?.dirty&&!confirm('Discard the unsaved changes to this file?'))return;
+  setBusy(true);setOperationError('');
+  try{
+   if(affected){await live.reset();update({file:null});}
+   const result=await api('files/manage','POST',{projectId:project.id,path:destination,action,name:itemName.trim()});
+   const next={...expanded,'':true};if(action==='rename'||action==='delete')for(const p of Object.keys(next))if(p===path||p.startsWith(path+'/'))delete next[p];let folder=action.startsWith('create-')?path:parentOf(path);
+   while(folder){next[folder]=true;folder=parentOf(folder);}
+   E({});X(next);update({expanded:next});
+   await Promise.all(Object.keys(next).filter(p=>next[p]).map(list));
+   if(action==='create-folder'){const n={...next,[result.path]:true};X(n);update({expanded:n});}
+   setExplorerPath(action==='delete'?parentOf(path):result.path);
+   if(action==='create-file'||(action==='rename'&&affected&&file===path)){await open(result.path);}
+   setOperation(null);
+  }catch(error){setOperationError(error.message);}
+  finally{setBusy(false);}
+ }
+ function tree(p,depth=0){return (entries[p]||[]).map(e=>{const f=p?p+'/'+e.name:e.name;const draft={projectId:project.id,kind:'file',title:f,locator:{path:f}};return <React.Fragment key={f}><button className={'tree-row '+(explorerPath===f?'tree-active':'')} style={{paddingLeft:12+depth*15}} onClick={()=>e.directory?toggle(f):open(f)} draggable={!e.directory&&!/\.pdf$/i.test(f)} onDragStart={e2=>!e.directory&&dragReference(e2,draft)} onContextMenu={e2=>{e2.preventDefault();setExplorerPath(f);begin('menu',f);}}>{e.directory?(expanded[f]?<ChevronDown size={13}/>:<ChevronRight size={13}/>):<span className="tree-gap"/>}<FileTypeIcon name={e.name} directory={e.directory} expanded={expanded[f]}/><span>{e.name}</span></button>{e.directory&&expanded[f]&&tree(f,depth+1)}</React.Fragment>});}
  return <div className="file-panel"><div className="panel-heading"><Folder size={16}/><b>{project.name}</b><span className="spacer"/><IconButton icon={RefreshCw} label="Refresh files" onClick={()=>{for(const p of Object.keys(entries))list(p);}}/></div>
  <div className="file-panel-actions"><FileOpenActions files target={{projectId:project.id,path:explorerPath}} api={api} fail={fail}/>
   <ProjectPreviewActions projectId={project.id} path={explorerPath} active={active} api={api} onOpen={onOpenPreview} fail={fail}/>
  </div>
+ <div className="file-management-bar" role="group" aria-label="Manage project files">
+  <button title="New file in selected folder" onClick={()=>begin('create-file',selectedDirectory)}><FilePlus size={15}/>New file</button>
+  <button title="New folder in selected folder" onClick={()=>begin('create-folder',selectedDirectory)}><FolderPlus size={15}/>New folder</button>
+  <button disabled={busy} onClick={()=>uploadInput.current?.click()}><Upload size={15}/>Upload</button>
+  <input ref={uploadInput} type="file" multiple hidden onChange={uploadFiles}/>
+  <button disabled={!selectedEntry} onClick={()=>begin('rename')}><Pencil size={15}/>Rename</button>
+  <button disabled={!selectedEntry} onClick={()=>begin('delete')}><Trash2 size={15}/>Delete</button>
+ </div>
+ {operation&&<div className="file-operation" role="dialog" aria-label="Manage file">
+  {operation.action==='menu'?<><b>{operation.path.split('/').at(-1)}</b>
+   <button onClick={()=>begin('create-file',(entries[parentOf(operation.path)]||[]).find(e=>e.name===operation.path.split('/').at(-1))?.directory?operation.path:parentOf(operation.path))}><FilePlus size={15}/>New file</button>
+   <button onClick={()=>begin('create-folder',(entries[parentOf(operation.path)]||[]).find(e=>e.name===operation.path.split('/').at(-1))?.directory?operation.path:parentOf(operation.path))}><FolderPlus size={15}/>New folder</button>
+   <button onClick={()=>begin('rename',operation.path)}><Pencil size={15}/>Rename</button>
+   <button onClick={()=>begin('delete',operation.path)}><Trash2 size={15}/>Delete</button>
+   {selectedEntry&&!selectedEntry.directory&&<button onClick={()=>{const path=operation.path;setOperation(null);refs.menu({preventDefault(){},clientX:window.innerWidth/2,clientY:window.innerHeight/2},{projectId:project.id,kind:'file',title:path,locator:{path}});}}>Reference</button>}
+   <button onClick={()=>setOperation(null)}>Cancel</button></>:
+   <form onSubmit={manage}><b>{operation.action==='delete'?'Delete '+operation.path+'?':operation.action==='rename'?'Rename item':operation.action==='create-file'?'New file':'New folder'}</b>
+   {operation.action==='delete'?<p>This permanently deletes the item and its contents.</p>:<input autoFocus required aria-label="Item name" value={itemName} onChange={e=>setItemName(e.target.value)}/>}
+   {operationError&&<p role="alert">{operationError}</p>}
+   <button disabled={busy} type="submit">{operation.action==='delete'?'Delete':'Save'}</button><button type="button" disabled={busy} onClick={()=>setOperation(null)}>Cancel</button></form>}
+ </div>}
  <div className="file-columns"><div className="tree">{tree('')}</div><div className="file-preview">{['word','spreadsheet'].includes(doc?.type)?<OfficePreview key={file} doc={doc}/>:doc?.type==='pdf'?<Suspense fallback={<p className="panel-pad sub">Loading PDF…</p>}><FilePDF key={file} projectId={project.id} file={file} initialPage={tab.pdfPage}/></Suspense>:doc?.type==='image'?<div className="artifact-image"><img alt={file} src={'/api/image?project='+encodeURIComponent(project.id)+'&path='+encodeURIComponent(file)}/></div>:<div className="editor-section"><div className="panel-heading"><FileCode size={15}/><b>{file||'File preview'}{doc?.dirty?' •':''}</b><span className="spacer"/>{renderable&&<button className="secondary preview-toggle" onClick={()=>setSource(value=>!value)}>{source?'Preview':'Source'}</button>}{file&&<ReferenceButton short draft={selectionDraft({projectId:project.id,path:file,...(selection||{text:doc.content})})}/>} {doc?.dirty&&<button className="secondary" onClick={live.save}>Save</button>}</div>
  {doc?.conflict&&<div className="conflict-banner">File changed on disk. <button onClick={live.reload}>Reload (discard draft)</button></div>}
  {renderable&&!source?<TextPreview file={file} content={doc.content} projectId={project.id} onOpen={open}/>:file?<Suspense fallback={<p className="sub">Loading editor…</p>}><Editor file={file} content={doc.content} range={tab.range} onSelection={selectRange} onReference={r=>refs.publish(selectionDraft({projectId:project.id,path:file,...r})).catch(()=>{})} onChange={live.change}/></Suspense>:<div className="panel-pad sub">Select a file to preview and edit it.</div>}</div>}</div></div></div>

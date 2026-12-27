@@ -24,6 +24,7 @@ import SkillsSettings from '../src/SkillsSettings.jsx';
 import {createLocalSkills,skillCreateRequest,skillChatPrompt,saveGeneratedSkill,skillReferences} from './skills.js';
 import './style.css';
 import './skills.css';
+import LocalFilesPanel from './LocalFilesPanel.jsx';
 
 const chatKey='wb-standalone-chats';
 const projectKey='wb-standalone-projects';
@@ -90,7 +91,6 @@ function App(){
  const [drawer,setDrawer]=useState('');
  const [panelTab,setPanelTab]=useState('files');
  const [files,setFiles]=useState(()=>readList(fileKey));
- const [fileIndex,setFileIndex]=useState(-1);
  const [pending,setPending]=useState(null),[installEvent,setInstallEvent]=useState(null);
  const [partial,setPartial]=useState(null);
  const controller=useRef(null),messages=useRef(null),composer=useRef(null);
@@ -102,7 +102,6 @@ function App(){
  const chat=chats.find(item=>item.id===active&&String(item.projectId||'')===projectId);
  const visibleChats=chats.filter(item=>String(item.projectId||'')===projectId);
  const project=projects.find(item=>item.id===projectId);
- const visibleFiles=files.filter(item=>String(item.projectId||'')===projectId);
  const locked=hasVault&&!vault;
  useEffect(()=>{window.goodstuffDesktopError=message=>setError(message);return()=>{delete window.goodstuffDesktopError;};},[]);
 
@@ -148,7 +147,7 @@ function App(){
  }
  function newChat(){activate('');setDraft('');setError('');setShowChats(false);setDrawer('');}
  function openChat(id){if(id!==active){activate(id);setDraft('');setError('');}setShowChats(false);setDrawer('');}
- function chooseProject(id){setProjectId(id);localStorage.setItem('wb-standalone-active-project',id);activate('');setDraft('');setFileIndex(-1);setDrawer('');}
+ function chooseProject(id){setProjectId(id);localStorage.setItem('wb-standalone-active-project',id);activate('');setDraft('');setDrawer('');}
  function createProject(event){
   event.preventDefault();const name=projectName.trim();if(!name)return;
   const item={id:crypto.randomUUID(),name};const next=[...projects,item];
@@ -163,21 +162,6 @@ function App(){
  function openProviders(){setError('');setShowChats(false);setView('providers');}
  function backToChat(){setView('chat');setError('');}
  function navigate(next){setMenuOpen(false);setShowChats(false);setError('');setView(next);}
- async function addFiles(event){
-  const picked=[...event.target.files].slice(0,10);
-  const next=[];
-  for(const file of picked){
-   if(file.size>200_000){setError(file.name+' is too large. The file limit is 200 KB.');continue;}
-   if(file.type&&!file.type.startsWith('text/')&&!['application/json','application/xml','application/javascript'].includes(file.type)){setError(file.name+' is not a supported text file.');continue;}
-   next.push({name:file.name,content:await file.text(),projectId});
-  }
-  if(next.length){
-   const updated=[...files,...next].slice(-20);
-   try{localStorage.setItem(fileKey,JSON.stringify(updated));setFiles(updated);setFileIndex(visibleFiles.length);}
-   catch{setError('Device storage is full. Could not save these files.');}
-  }
-  event.target.value='';
- }
  useEffect(()=>{
   if(!menuOpen)return;
   const close=event=>{if(event.key==='Escape')setMenuOpen(false);};
@@ -308,7 +292,7 @@ function App(){
    </section>
    <aside className={'workspace-panel'+(drawer==='workspace'?' drawer-open':'')} aria-label="Workspace panel"><div className="drawer-heading"><b>{project?.name||'All chats'}</b><button type="button" className="button icon" aria-label="Close workspace panel" onClick={()=>setDrawer('')}><X size={19}/></button></div>
     <div className="panel-tabs" role="tablist" aria-label="Workspace tabs"><button type="button" role="tab" aria-selected={panelTab==='files'} onClick={()=>setPanelTab('files')}><FolderOpen size={16}/> Files</button><button type="button" role="tab" aria-selected={panelTab==='responses'} onClick={()=>setPanelTab('responses')}><FileText size={16}/> Responses</button></div>
-    {panelTab==='files'?<div className="panel-content"><label className="button secondary upload-control"><Upload size={17}/> Add files<input type="file" accept="text/*,.md,.json,.xml,.js,.jsx,.ts,.tsx,.yaml,.yml,.py,.java,.log" multiple onChange={addFiles}/></label>{visibleFiles.length?visibleFiles.map((file,index)=><button type="button" className="panel-item" key={index} aria-current={fileIndex===index?'true':undefined} onClick={()=>setFileIndex(index)}>{file.name}</button>):<p className="muted">Add a text file to this workspace. Files are saved on this device.</p>}{visibleFiles[fileIndex]&&<><h2>{visibleFiles[fileIndex].name}</h2><pre className="file-preview">{visibleFiles[fileIndex].content}</pre><button type="button" className="button secondary" onClick={()=>{setDraft(current=>current+'\n\n'+visibleFiles[fileIndex].content.slice(0,12000));setDrawer('');composer.current?.focus();}}>Add to message</button></>}</div>:<div className="panel-content">{chat?.messages.filter(message=>message.role==='assistant').length?chat.messages.filter(message=>message.role==='assistant').map((message,index)=><details className="response-item" key={index}><summary>Response {index+1}</summary><Reply content={message.content||''}/></details>):<p className="muted">Responses from this chat appear here.</p>}</div>}
+    {panelTab==='files'?<LocalFilesPanel key={projectId} files={files} setFiles={setFiles} projectId={projectId} storageKey={fileKey} onAddToMessage={content=>{setDraft(current=>current+'\n\n'+content.slice(0,12000));setDrawer('');composer.current?.focus();}}/>:<div className="panel-content">{chat?.messages.filter(message=>message.role==='assistant').length?chat.messages.filter(message=>message.role==='assistant').map((message,index)=><details className="response-item" key={index}><summary>Response {index+1}</summary><Reply content={message.content||''}/></details>):<p className="muted">Responses from this chat appear here.</p>}</div>}
    </aside>
   </main>}
  </div>;

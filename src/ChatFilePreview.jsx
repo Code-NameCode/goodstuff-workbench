@@ -1,5 +1,5 @@
 import React,{lazy,Suspense,useEffect,useState} from 'react';
-import {FileText,X} from 'lucide-react';
+import {FileText,X,Download} from 'lucide-react';
 import {OfficePreview,TextPreview} from './DocumentPreview.jsx';
 import FileOpenActions from './FileOpenActions.jsx';
 import FullscreenPreview from './FullscreenPreview.jsx';
@@ -7,7 +7,17 @@ import DeviceViewport,{ViewportSelector} from './DeviceViewport.jsx';
 
 const PDF=lazy(()=>import('./FilePDF.jsx'));
 
+export function GeneratedChatImages({files,sessionId,onOpen}){
+ return files.filter(file=>file.kind==='generated-image'&&!file.expired).map(file=>{
+  const url='/api/session/file?'+new URLSearchParams({session:sessionId,file:file.id});
+  return <figure className="generated-chat-image" key={file.id}>
+   <button type="button" onClick={()=>onOpen(file)} aria-label="Preview generated image"><img src={url} alt="Generated image"/></button>
+   <figcaption>{file.projectFile&&<span>Saved to {file.projectFile}</span>}<a href={url+'&download=1'} download={file.name}><Download size={15}/> Download</a></figcaption>
+  </figure>;
+ });
+}
 export function ChatFileCards({files,onOpen,sessionId}){
+ files=files.filter(file=>file.kind!=='generated-image');
  if(!files.length)return null;
  return <div className="chat-asset-cards">{files.map((file,index)=><button type="button" className={file.kind==='capture'&&!file.expired?'chat-capture-card':undefined} key={file.id||index} disabled={file.expired} onClick={()=>onOpen(file)}>
   {file.kind==='capture'&&!file.expired&&sessionId?<img className="chat-capture-thumb" src={'/api/session/file?'+new URLSearchParams({session:sessionId,file:file.id})} alt=""/>:<FileText size={16}/>}<span><strong>{file.name}</strong><small>{file.expired?'Expired':file.kind==='capture'?'Webpage screenshot':file.kind==='artifact'?'Artifact':'Attachment'}</small></span>

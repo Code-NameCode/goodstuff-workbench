@@ -56,3 +56,15 @@ WebSocket events: state (existing full persisted workspace), reference.created {
 ## Zinc design system (0.4.0)
 
 `src/style.css` defines shared zinc tokens, flat navigation, centered session layout and responsive dock. `src/composer.css` defines the compact bottom command toolbar and container-query sizing. `src/workspace.css` consumes the tokens for cross-pane references, palette, Inbox, triggers, self-edit and preview surfaces; no gradient/glow theme remains. `src/main.jsx` preserves existing session, references and dock state while grouping agent/model selection and displaying the real branch returned by the authenticated, read-only `GET /api/git/branch?project=...` endpoint. Font files and the Workbench glyph are bundled locally.
+
+# Custom workspace tabs
+
+The right panel's Add New action creates a project-scoped custom tab. The renderer registry in `src/custom-tabs/registry.jsx` maps types to icons and editors. The server owns records in `workspace.json` under `customTabs` and broadcasts changes through the existing workspace WebSocket. Archived projects are excluded from client state.
+
+Whiteboards store nodes and edges. Drag nodes to move them, drag the background to pan, and use the wheel or zoom controls to zoom. Select Connect and choose two nodes to link them. To-Do Lists store tasks with priority and status. Descriptions can be generated using the first enabled Pi provider model. Without a working provider, each line becomes a note or task.
+
+The authenticated `/api/custom-tabs` route supports GET with a project query, POST to create, PATCH to update and DELETE to remove. Updates and deletions require the current revision. PATCH accepts a payload with a name, state or operations. Each operation has a collection and an action of `upsert` or `remove`. Upserts carry an item and removals carry an ID. Stale writes are rejected so callers can read the latest revision and retry.
+
+Pi receives the five tab tools directly. External agents receive a turn-scoped MCP grant where supported and a scoped command for other runtimes. Plan turns can list and read only. The command accepts a tool name and a JSON argument object. Grants expire when the turn ends.
+
+To add a type, register its default state and icon in `server/custom-tab-schema.mjs`, add validation there, and register its React editor in `src/custom-tabs/registry.jsx`. Editors receive the tab and an `operate` callback for item operations. Extend the tool schemas and generation instructions when adding a type.

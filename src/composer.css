@@ -70,3 +70,14 @@
 .skill-strip button{display:inline-flex;align-items:center;gap:6px;max-width:100%;padding:4px 8px;background:#272c45;border:1px solid #414967;border-radius:7px;color:#d5ddff;font-size:calc(12px * var(--font-scale, 1))}
 .skill-strip button span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .skill-strip button svg{flex:none}
+.composer.image-mode,.composer.image-mode:focus-within{border-color:#4b9dff;box-shadow:0 0 0 1px #4b9dff80,0 0 18px #2684ff55,0 12px 36px #0003}
+.composer .image-mode-toggle[aria-pressed=true]{color:#75b6ff;background:#2684ff25;border-color:#4b9dff70}
+.image-mode-hint{color:#75b6ff;font-size:11px;padding:0 6px 5px}
+.generated-chat-image{margin:12px 0;max-width:520px}
+.generated-chat-image>button{display:block;padding:0;border:0;background:transparent;cursor:zoom-in;max-width:100%}
+.generated-chat-image img{display:block;max-width:100%;max-height:520px;border-radius:12px;object-fit:contain}
+.generated-chat-image figcaption{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;color:var(--muted);font-size:12px;padding:7px 0;overflow-wrap:anywhere}
+.generated-chat-image figcaption a,.image-retry{display:inline-flex;align-items:center;gap:5px;color:var(--text);font-size:12px;text-decoration:none}
+.image-retry{border:1px solid var(--line);border-radius:6px;padding:5px 9px;background:transparent;cursor:pointer}
+.image-save-warning{color:#d99d48;font-size:13px}
+@media(prefers-reduced-motion:reduce){.composer.image-mode{transition:none}}

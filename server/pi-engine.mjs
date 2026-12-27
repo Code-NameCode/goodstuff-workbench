@@ -1,9 +1,10 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import {githubAgentTools} from './github-agent-tools.mjs';
+import {piCustomTabTools} from './custom-tab-tools.mjs';
 
 // One runtime per turn keeps credentials and provider changes isolated between runs.
-export function startPiTurn({record,project,model,providers,connections,data,plan,skillOnly,context,browserGrant,browserService,onEvent}){
+export function startPiTurn({record,project,model,providers,connections,data,plan,skillOnly,context,browserGrant,browserService,tabService,onEvent}){
  let agentSession,modelRuntime,unsubscribe,cancelled=false;
  const kill=()=>{cancelled=true;void agentSession?.abort().catch(()=>{});return true;};
  const done=(async()=>{
@@ -37,6 +38,7 @@ export function startPiTurn({record,project,model,providers,connections,data,pla
    });
    await resources.reload();
    const customTools=[];
+   if(tabService&&!skillOnly&&record.projectId)customTools.push(...piCustomTabTools(Type,tabService,record.projectId,plan));
    if(!skillOnly&&connections?.list().some(c=>c.id==='github'&&c.connected)){
     const client={
      browse:(query,cursor)=>connections.browse('github',query,cursor),

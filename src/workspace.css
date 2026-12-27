@@ -132,3 +132,13 @@
 }
 .chat-capture-thumb{width:68px;height:42px;object-fit:cover;object-position:top;border:1px solid var(--line);border-radius:4px;background:var(--raised)}
 .chat-asset-cards .chat-capture-card{flex-direction:column;align-items:flex-start;padding:8px}.chat-asset-cards .chat-capture-thumb{width:min(340px,100%);height:auto;max-height:210px;object-fit:cover;object-position:top}
+.file-panel{position:relative}
+.file-management-bar{display:flex;align-items:center;flex-wrap:wrap;gap:4px;padding:6px 10px;border-bottom:1px solid var(--line)}
+.file-management-bar button,.file-operation button{display:inline-flex;align-items:center;gap:5px;border:1px solid var(--line);border-radius:5px;background:var(--panel);color:var(--text);padding:4px 7px;font-size:12px}
+.file-management-bar button:disabled{opacity:.45;cursor:default}
+.file-type-icon{flex:none;object-fit:contain}
+.file-operation{position:absolute;z-index:8;top:90px;left:10px;width:min(280px,calc(100% - 20px));display:flex;flex-direction:column;gap:7px;padding:12px;background:var(--panel);border:1px solid var(--line);border-radius:8px;box-shadow:0 6px 24px #0005}
+.file-operation form{display:flex;flex-wrap:wrap;gap:7px}
+.file-operation form b,.file-operation form input,.file-operation form p{width:100%}
+.file-operation p{margin:0;font-size:12px}
+.file-operation [role=alert]{color:var(--danger,#e66)}
