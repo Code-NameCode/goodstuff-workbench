@@ -4,6 +4,9 @@ import {OfficePreview,TextPreview} from './DocumentPreview.jsx';
 import FileOpenActions from './FileOpenActions.jsx';
 import FullscreenPreview from './FullscreenPreview.jsx';
 import DeviceViewport,{ViewportSelector} from './DeviceViewport.jsx';
+import SvgPreview from './SvgPreview.jsx';
+import ChangePreview from './ChangePreview.jsx';
+import {changePreview} from './change-preview.mjs';
 
 const PDF=lazy(()=>import('./FilePDF.jsx'));
 
@@ -49,12 +52,13 @@ export default function ChatFilePreview({sessionId,file,close,api,fail}){
    {file.kind==='artifact'&&!file.expired&&<FileOpenActions target={{sessionId,fileId:file.id}} api={api} fail={fail}/>}
    <div className="chat-asset-content">
     {error?<p role="alert">{error}</p>:file.format==='pdf'?<Suspense fallback={<p>Loading PDF…</p>}><PDF file={file.name} fileUrl={url}/></Suspense>
-    :file.format==='image'?<img className="chat-asset-image" src={url} alt={file.name}/>
+    :file.format==='image'?(/\.svg$/i.test(file.name)?<SvgPreview key={file.id} url={url} name={file.name}/>:<img className="chat-asset-image" src={url} alt={file.name}/>)
     :file.format==='video'?<video controls src={url} aria-label={file.name}/>
     :file.format==='audio'?<audio controls src={url} aria-label={file.name}/>
     :data===null?<p>Loading preview…</p>
     :file.format==='office'?<OfficePreview doc={{...data,path:file.name}}/>
     :responsive?<DeviceViewport mode={viewport}><TextPreview file={file.name} content={data}/></DeviceViewport>
+    :typeof data==='string'&&changePreview(data)?<ChangePreview text={data}/>
     :<pre>{data}</pre>}
    </div>
   </FullscreenPreview>

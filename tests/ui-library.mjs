@@ -1,0 +1,65 @@
+import {chromium} from 'playwright-core';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import assert from 'node:assert/strict';
+import {randomUUID} from 'node:crypto';
+
+const dir=fs.mkdtempSync(path.join(os.tmpdir(),'workbench-library-ui-'));
+let browser,server;
+try{
+ process.env.WORKBENCH_DATA=dir;
+ const reportId=randomUUID(),councilId=randomUUID(),now=new Date().toISOString();
+ const runs=path.join(dir,'deep-research','runs');fs.mkdirSync(runs,{recursive:true});
+ fs.writeFileSync(path.join(runs,reportId+'.json'),JSON.stringify({id:reportId,projectId:null,question:'Research fixture',mode:'quick',status:'completed',created:now,updated:now,report:'# Research fixture\n\nEvidence',usage:{}}));
+ fs.writeFileSync(path.join(dir,'workspace.json'),JSON.stringify({projects:[],sessions:[],schedules:[],tabs:[],settings:{},connections:[],councils:[{id:councilId,scopeProjectId:null,question:'Council fixture',status:'completed',updated:now,conclusion:'A useful conclusion',entries:[]}]}));
+ const {startServer}=await import('../server/index.mjs');server=startServer(0);await new Promise(r=>server.once('listening',r));
+ browser=await chromium.launch({executablePath:process.env.CHROME_PATH||(process.platform==='win32'?'C:/Program Files/Google/Chrome/Application/chrome.exe':chromium.executablePath()),headless:true});
+ const page=await browser.newPage();await page.goto('http://127.0.0.1:'+server.address().port);
+ await page.locator('#startup-splash').waitFor({state:'hidden'});
+ const nav=page.getByRole('navigation',{name:'Workspace navigation'});
+ const labels=await nav.getByRole('button').allTextContents();
+ assert.equal(labels.indexOf('Library'),labels.indexOf('Deep Research')+1);
+ assert.equal(labels.indexOf('Inbox'),labels.indexOf('Library')+1);
+ await nav.getByRole('button',{name:'Library',exact:true}).click();
+ await page.getByRole('button',{name:'Save a research report'}).click();
+ await page.getByLabel('Choose a saved result').selectOption(reportId);
+ await page.getByRole('button',{name:'Save to Library',exact:true}).click();
+ await page.getByRole('heading',{name:'Research fixture',level:3}).waitFor();
+ const sections=page.getByRole('navigation',{name:'Library sections'});
+ await sections.getByRole('button',{name:'Counsel Advice'}).click();
+ await page.getByRole('button',{name:'Save a Council result'}).click();
+ await page.getByLabel('Choose a saved result').selectOption(councilId);
+ await page.getByRole('button',{name:'Save to Library',exact:true}).click();
+ await page.getByRole('heading',{name:'Council fixture',level:3}).waitFor();
+ await sections.getByRole('button',{name:'Prompt Library'}).click();
+ await page.getByRole('button',{name:'New item'}).click();
+ await page.getByLabel('Title',{exact:true}).fill('Reusable prompt');
+ await page.getByLabel('Prompt',{exact:true}).fill('Review this document');
+ await page.getByRole('button',{name:'Save item'}).click();
+ await page.getByRole('heading',{name:'Reusable prompt',level:3}).waitFor();
+ await sections.getByRole('button',{name:'Templates'}).click();
+ await page.getByRole('button',{name:'New item'}).click();
+ await page.getByLabel('Title',{exact:true}).fill('Landing');
+ await page.getByLabel('HTML',{exact:true}).fill('<main>Hello</main>');
+ await page.getByRole('button',{name:'Save item'}).click();
+ await page.getByRole('heading',{name:'Landing',level:3}).waitFor();
+ await sections.getByRole('button',{name:'Designs.md'}).click();
+ await page.getByRole('button',{name:'New item'}).click();
+ await page.getByLabel('Import DESIGN.md').setInputFiles({name:'DESIGN.md',mimeType:'text/markdown',buffer:Buffer.from('# Design\n\nDark theme')});
+ await page.getByRole('button',{name:'Save item'}).click();
+ await page.getByRole('heading',{name:'DESIGN.md',level:3}).waitFor();
+ await sections.getByRole('button',{name:'Extras'}).click();
+ await page.getByRole('button',{name:'New item'}).click();
+ await page.getByLabel('Attach photo, TXT or Markdown').setInputFiles({name:'notes.txt',mimeType:'text/plain',buffer:Buffer.from('Notes')});
+ await page.getByRole('button',{name:'Save item'}).click();
+ await page.getByRole('heading',{name:'notes.txt',level:3}).waitFor();
+ const rows=await page.evaluate(async()=>await (await fetch('/api/library')).json());assert.equal(rows.length,6);
+ await page.reload();await page.getByRole('navigation',{name:'Workspace navigation'}).getByRole('button',{name:'Library',exact:true}).click();
+ await page.getByRole('button',{name:/Research fixture/}).click();
+ await page.getByRole('heading',{name:'Research fixture',level:3}).waitFor();
+ console.log('Library navigation, imports and persistence passed.');
+}finally{
+ await browser?.close();if(server){server.closeAllConnections();await new Promise(r=>server.close(r));}
+ fs.rmSync(dir,{recursive:true,force:true,maxRetries:5,retryDelay:300});
+}

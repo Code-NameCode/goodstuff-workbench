@@ -2,6 +2,7 @@ import React,{useState} from 'react';
 import {Inbox as InboxIcon,Check,X,ArrowUpRight,MessageSquare,RefreshCw,FileDiff,FileText,Mail,Activity,AlertCircle,Shield,ArrowLeft,Search,CheckCheck} from 'lucide-react';
 import {ReferenceChip} from './ReferenceContext.jsx';
 import {MessageMarkdown} from './DocumentPreview.jsx';
+import StoredChangePreview from './StoredChangePreview.jsx';
 import {isInboxUpdate,needsInboxReview,unreadInboxUpdate,inboxCounts} from '../server/inbox-types.mjs';
 import './inbox.css';
 
@@ -21,7 +22,7 @@ export default function Inbox({state,api,projectId,openItem,reply,fail}){
  async function markAll(){const ids=items.filter(unreadInboxUpdate).map(i=>i.id);B(true);try{for(let n=0;n<ids.length;n+=100)await api('inbox/action','POST',{action:'read-updates',ids:ids.slice(n,n+100)});M(false);select(null);}catch(e){fail(e);}finally{B(false);}}
  async function markReviewsSeen(){const ids=all.filter(item=>needsInboxReview(item)&&!item.seenAt).map(item=>item.id);B(true);try{for(let n=0;n<ids.length;n+=100)await api('inbox/action','POST',{action:'see-reviews',ids:ids.slice(n,n+100)});}catch(e){fail(e);}finally{B(false);}}
  async function scan(){if(!projectId)return;B(true);try{await api('inbox/scan','POST',{projectId});}catch(e){fail(e);}finally{B(false);}}
- const projectName=id=>state.projects.find(p=>p.id===id)?.name||'Project';
+ const projectName=id=>state.projects.find(p=>p.id===id)?.name||'General workspace';
  const refs=current?(current.referenceIds||[]).map(id=>state.references?.find(r=>r.id===id)).filter(Boolean):[];
  return <div className="page-pad inbox-page inbox-workspace">
   <div className="page-heading"><div><h1>Inbox</h1><p className="sub">Review decisions and follow workspace activity.</p></div>
@@ -49,6 +50,7 @@ export default function Inbox({state,api,projectId,openItem,reply,fail}){
      {current.email&&<div className="email-draft-label">To: {current.email.to||'Not specified'} · Subject: {current.email.subject}</div>}
      {current.summary&&<div className="inbox-body"><MessageMarkdown text={current.summary}/></div>}
      {refs.length>0&&<div className="reference-strip">{refs.map(r=><ReferenceChip key={r.id} reference={r}/>)}</div>}
+     {current.kind==='diff'&&refs.filter(r=>r.kind==='diff').map(r=><StoredChangePreview key={r.id} reference={r}/>)}
      <div className="review-actions">
       {needsInboxReview(current)&&<><button className="primary" disabled={busy} onClick={()=>current.kind==='self-update'?openItem(current):void action(current,'approve')}><Check size={15}/>{current.kind==='self-update'?'Review & apply':current.kind==='failure'?'Acknowledge':'Mark reviewed'}</button>
        <button className="secondary" disabled={busy} onClick={()=>void action(current,'reject')}><X size={15}/> {current.kind==='self-update'?'Reject':'Dismiss'}</button></>}

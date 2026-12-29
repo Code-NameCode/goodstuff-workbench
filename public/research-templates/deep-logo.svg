@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 4 84 84" width="600" height="600">
+  <style>
+    .c{stop-color:#000}
+    @media (prefers-color-scheme:dark){.c{stop-color:#fff}}
+    .glow{fill:none;stroke:#168a55;animation:pulse 3s ease-in-out infinite}
+    .wide{animation-name:breathe}
+    @keyframes pulse{0%,100%{opacity:.45}50%{opacity:1}}
+    @keyframes breathe{0%,100%{opacity:.15}50%{opacity:.85}}
+    @media (prefers-reduced-motion:reduce){.glow{animation:none;opacity:.6}}
+  </style>
+  <defs>
+    <linearGradient id="f" gradientUnits="userSpaceOnUse" x1="0" y1="12" x2="0" y2="80"><stop offset="0" class="c" stop-opacity=".04"/><stop offset="1" class="c" stop-opacity=".006"/></linearGradient>
+    <filter id="soft" filterUnits="userSpaceOnUse" x="0" y="4" width="84" height="84" color-interpolation-filters="sRGB"><feGaussianBlur stdDeviation=".7"/></filter>
+    <filter id="halo" filterUnits="userSpaceOnUse" x="0" y="4" width="84" height="84" color-interpolation-filters="sRGB"><feGaussianBlur stdDeviation="2"/></filter>
+    <g id="shape">
+      <path d="M42 12C22 12 8 26 8 46s14 34 34 34c16 0 28-10 32-24H58c-3 8-9 12-16 12-12 0-20-8-20-22s8-22 20-22c8 0 14 4 16 12h16c-4-14-16-24-32-24Z"/>
+      <rect x="48" y="40" width="28" height="12" rx="3"/>
+    </g>
+  </defs>
+  <use href="#shape" class="glow wide" stroke-width="2.4" filter="url(#halo)"/>
+  <use href="#shape" class="glow" stroke-width="1" filter="url(#soft)"/>
+  <use href="#shape" fill="url(#f)" stroke="#168a55" stroke-width=".2"/>
+</svg>

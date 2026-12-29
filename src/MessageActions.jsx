@@ -1,22 +1,18 @@
-import React,{useEffect,useState} from 'react';
+import React,{useEffect,useRef,useState} from 'react';
 import {Check,Copy,Download,Square,Volume2} from 'lucide-react';
-import {marked} from 'marked';
+import {chooseSpeechVoice,speechSegments} from './read-aloud.mjs';
 
-function spokenText(markdown){
- const template=document.createElement('template');
- template.innerHTML=marked.parse(markdown);
- return template.content.textContent.trim();
-}
+let activePlayback;
 export default function MessageActions({message,title,fail}){
- const [copied,setCopied]=useState(false),[reading,setReading]=useState(false);
- const [speech,setSpeech]=useState(null);
+ const [copied,setCopied]=useState(false),[reading,setReading]=useState(false),[preparing,setPreparing]=useState(false);
+ const playback=useRef(null);
  const assistant=message.role==='assistant';
  useEffect(()=>{
   if(!copied)return;
   const timer=setTimeout(()=>setCopied(false),1500);
   return ()=>clearTimeout(timer);
  },[copied]);
- useEffect(()=>()=>{if(speech)window.speechSynthesis?.cancel();},[speech]);
+ useEffect(()=>()=>playback.current?.stop(),[]);
  if(!message.text||(!assistant&&message.role!=='user'))return null;
  async function copy(){
   try{await navigator.clipboard.writeText(message.text);setCopied(true);}
@@ -36,30 +32,86 @@ export default function MessageActions({message,title,fail}){
   setTimeout(()=>URL.revokeObjectURL(url),1000);
  }
  async function read(){
-  const desktop=window.workbenchDesktop;
-  if(desktop?.speakText){
-   if(reading){desktop.stopSpeaking();setReading(false);return;}
-   setReading(true);
-   try{await desktop.speakText(spokenText(message.text));}
-   catch{fail(Error('Could not read this response aloud'));}
-   finally{setReading(false);}
-   return;
+  if(playback.current){playback.current.stop();setReading(false);return;}
+  const segments=speechSegments(message.text);
+  if(!segments.length){fail(Error('This response has no prose to read aloud'));return;}
+  activePlayback?.stop();
+  const desktop=window.workbenchDesktop,synth=window.speechSynthesis;
+  let cancelled=false, finishSegment, audio, audioUrl;
+  function releaseAudio(){
+   if(audio){audio.pause();audio.removeAttribute('src');audio.load();audio=null;}
+   if(audioUrl){URL.revokeObjectURL(audioUrl);audioUrl=null;}
   }
-  if(!window.speechSynthesis){fail(Error('Read aloud is unavailable on this device'));return;}
-  if(reading){window.speechSynthesis.cancel();setReading(false);return;}
-  const utterance=new SpeechSynthesisUtterance(spokenText(message.text));
-  utterance.onend=()=>setReading(false);
-  utterance.onerror=event=>{setReading(false);if(!['canceled','interrupted'].includes(event.error))fail(Error('Could not read this response aloud'));};
-  window.speechSynthesis.cancel();
-  setSpeech(utterance);
-  setReading(true);
-  window.speechSynthesis.speak(utterance);
+  const operation={stop(){
+   cancelled=true;
+   setPreparing(false);
+   synth?.cancel();
+   desktop?.stopSpeaking?.();
+   releaseAudio();
+   finishSegment?.(false);
+   if(activePlayback===operation)activePlayback=null;
+   if(playback.current===operation){playback.current=null;setReading(false);}
+  }};
+  activePlayback=operation;playback.current=operation;setReading(true);
+  try{
+   if(desktop?.synthesizeSpeech){
+    // Generate the next passage while the current one is playing.
+    setPreparing(true);
+    let next=desktop.synthesizeSpeech(segments[0]);
+    for(let i=0;i<segments.length&&!cancelled;i++){
+     const wav=await next;
+     if(cancelled)break;
+     setPreparing(false);
+     if(i+1<segments.length){
+      next=desktop.synthesizeSpeech(segments[i+1]);
+      next.catch(()=>{});
+     }
+     audioUrl=URL.createObjectURL(new Blob([wav],{type:'audio/wav'}));
+     audio=new Audio(audioUrl);
+     const played=await new Promise((resolve,reject)=>{
+      finishSegment=resolve;
+      audio.onended=()=>resolve(true);
+      audio.onerror=()=>reject(Error('Could not play neural speech audio'));
+      audio.play().catch(reject);
+     });
+     releaseAudio();
+     if(!played)break;
+    }
+    return;
+   }
+   const voice=chooseSpeechVoice(synth?.getVoices()||[],navigator.language);
+   let index=0;
+   if(synth&&voice){
+    for(;index<segments.length&&!cancelled;index++){
+     const spoken=await new Promise(resolve=>{
+      finishSegment=resolve;
+      const utterance=new SpeechSynthesisUtterance(segments[index]);
+      utterance.voice=voice;utterance.rate=.94;utterance.lang=voice.lang;
+      utterance.onend=()=>resolve(true);
+      utterance.onerror=()=>resolve(false);
+      synth.speak(utterance);
+     });
+     if(!spoken)break;
+    }
+   }
+   if(!cancelled&&index<segments.length){
+    if(!desktop?.speakText)throw Error('No compatible local voice is available');
+    await desktop.speakText(segments.slice(index).join('\n\n'));
+   }
+  }catch(error){if(!cancelled)fail(Error(error.message||'Could not read this response aloud'));}
+  finally{
+   releaseAudio();
+   setPreparing(false);
+   if(activePlayback===operation)activePlayback=null;
+   if(playback.current===operation){playback.current=null;setReading(false);}
+  }
  }
  return <div className="message-actions" aria-label="Message actions">
   <button type="button" className="icon-btn" aria-label={copied?'Copied':'Copy message'} title={copied?'Copied':'Copy'} onClick={copy}>{copied?<Check/>:<Copy/>}</button>
   {assistant&&<>
    <button type="button" className="icon-btn" aria-label="Download as Markdown" title="Download as Markdown" onClick={download}><Download/></button>
-   <button type="button" className="icon-btn" aria-label={reading?'Stop reading':'Read aloud'} title={reading?'Stop reading':'Read aloud'} onClick={read}>{reading?<Square/>:<Volume2/>}</button>
+   <button type="button" className="icon-btn" aria-label={reading?'Stop reading':'Read aloud'} title={preparing?'Preparing neural voice. First use downloads the model. Click to stop.':reading?'Stop reading':'Read aloud'} onClick={read}>{reading?<Square/>:<Volume2/>}</button>
+   {preparing&&<span role="status" className="speech-status">Preparing voice…</span>}
   </>}
  </div>;
 }

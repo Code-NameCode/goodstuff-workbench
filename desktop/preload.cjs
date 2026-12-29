@@ -1,5 +1,6 @@
 const {contextBridge,ipcRenderer}=require('electron');
 contextBridge.exposeInMainWorld('workbenchDesktop',{
+ synthesizeSpeech:text=>ipcRenderer.invoke('speech:synthesize',text),
  ...(process.platform==='win32'?{speakText:text=>ipcRenderer.invoke('speech:read',text),stopSpeaking:()=>ipcRenderer.send('speech:stop')}:{}),
  saveMarkdown:(name,text)=>ipcRenderer.invoke('message:save-markdown',name,text),
  customTitleBar: process.platform==='win32',

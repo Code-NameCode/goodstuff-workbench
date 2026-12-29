@@ -1,18 +1,19 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import {randomUUID} from 'node:crypto';
+import {validateSvg} from './svg.mjs';
 
 const maxFile=10_000_000;
 const formats=new Map(Object.entries({
  '.txt':'text','.md':'markdown','.markdown':'markdown','.html':'html','.htm':'html',
  '.csv':'text','.json':'text','.js':'text','.ts':'text','.css':'text','.py':'text',
  '.pdf':'pdf','.docx':'office','.xlsx':'office','.png':'image','.jpg':'image',
- '.jpeg':'image','.gif':'image','.webp':'image','.mp3':'audio','.wav':'audio',
+ '.jpeg':'image','.gif':'image','.webp':'image','.svg':'image','.mp3':'audio','.wav':'audio',
  '.mp4':'video','.webm':'video'
 }));
 const mime={
  '.pdf':'application/pdf','.png':'image/png','.jpg':'image/jpeg','.jpeg':'image/jpeg',
- '.gif':'image/gif','.webp':'image/webp','.mp3':'audio/mpeg','.wav':'audio/wav',
+ '.gif':'image/gif','.webp':'image/webp','.svg':'image/svg+xml','.mp3':'audio/mpeg','.wav':'audio/wav',
  '.mp4':'video/mp4','.webm':'video/webm'
 };
 
@@ -34,7 +35,8 @@ export function createChatFiles(data){
    const format=formats.get(path.extname(name).toLowerCase());
    if(!format)throw Error('Unsupported attachment type: '+name);
    if(typeof item.data!=='string'||item.data.length>3_400_000||!/^[A-Za-z0-9+/]*={0,2}$/.test(item.data))throw Error('Invalid attachment payload');
-   const bytes=Buffer.from(item.data,'base64');
+   let bytes=Buffer.from(item.data,'base64');
+   if(path.extname(name).toLowerCase()==='.svg')bytes=validateSvg(bytes);
    return {file:{id:randomUUID(),name,format,kind:'upload',at,size:bytes.length},bytes};
   });
   if(prepared.reduce((size,item)=>size+item.bytes.length,0)>2_500_000)throw Error('Attachments must total 2.5 MB or less');

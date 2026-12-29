@@ -25,6 +25,17 @@ import {createPollinationsImages,saveProjectImage,ImageRequestError} from './pol
 import {openLocalFile} from './open-local-file.mjs';
 import {createProjectPreviews} from './project-preview.mjs';
 import {createProjectContext} from './project-context.mjs';
+import {createProjectMemory} from './project-memory.mjs';
+import {createCouncil,collectCouncilContext} from './council.mjs';
+import {createDeepResearch,researchAgents} from './deep-research.mjs';
+import {researchBundle} from './research-export.mjs';
+import {createResearchSearch} from './research-search.mjs';
+import {createLibrary} from './library.mjs';
+import {createCustomAgents} from './custom-agents.mjs';
+import {createArtifactPreviews} from './artifact-preview.mjs';
+import {styledExport} from './styled-export.mjs';
+import {createSubagents} from './subagents.mjs';
+import {directNodeShim} from './cli-spawn.mjs';
 import {projectOverview} from './project-overview.mjs';
 import {githubRepository,githubItems} from './github.mjs';
 import {publishRepository,gitCommand,githubGitEnvironment} from './github-publish.mjs';
@@ -81,6 +92,7 @@ function load(){
  return {projects:[],sessions:[],schedules:[],tabs:[],settings:{},connections:[]};
 }
 let db=load();
+const customAgents=createCustomAgents(db,()=>changed());
 for(const s of db.sessions)if(s.status==='running'){
  s.status='interrupted';
  if(s.imageGenerating){
@@ -107,10 +119,12 @@ const agentBrowser=createAgentBrowser({
  broadcast(type,payload);
 });
 function clientState(){
- const {managedSkills,projectContext,...state}=db;
+ const {managedSkills,projectContext,projectMemory,councils,...state}=db;
  const archived=new Set(db.projects.filter(project=>project.archivedAt).map(project=>project.id));
  const visible={...state,projects:db.projects.filter(project=>!archived.has(project.id)),archivedProjects:db.projects.filter(project=>archived.has(project.id)).map(project=>({id:project.id,name:project.name,path:project.path,description:project.description,archivedAt:project.archivedAt,created:project.created,pinned:project.pinned,appearance:project.appearance,githubPublishRepo:project.githubPublishRepo,sessionCount:db.sessions.filter(session=>session.projectId===project.id).length,scheduleCount:db.schedules.filter(schedule=>schedule.projectId===project.id).length,triggerCount:(db.triggers||[]).filter(trigger=>trigger.projectId===project.id).length,recentSessions:db.sessions.filter(session=>session.projectId===project.id).sort((a,b)=>String(b.updated).localeCompare(String(a.updated))).slice(0,6).map(({id,title,status,updated})=>({id,title,status,updated}))}))};
  for(const key of ['sessions','schedules','triggers','jobs','inbox','references','edits','tabs','customTabs'])if(Array.isArray(state[key]))visible[key]=state[key].filter(item=>!archived.has(item.projectId));
+ // Reference bodies are loaded on demand. They can contain entire source files.
+ visible.references=(visible.references||[]).map(({text,...reference})=>reference);
  return visible;
 }
 function changed(){save();broadcast('state',clientState());}
@@ -164,6 +178,8 @@ function installed(spec){
 }
 let agents=specs.map(installed);
 const workspace=createWorkspace({db,findProject,safeFile,changed,broadcast});
+const artifactPreviews=createArtifactPreviews({findProject,safeFile});
+const subagents=createSubagents({findProject,safeFile,providers:piProviders});
 const fileManagement=createFileManagement({findProject,activeProject,broadcast,recordFile:workspace.recordFile});
 const pair=createPair({db,findProject,safeFile,changed,broadcast});
 const selfEdit=createSelfEdit({root,data,db,changed,broadcast,workspace,busy:pid=>db.sessions.some(s=>s.projectId===pid&&runs.has(s.id))});
@@ -220,6 +236,31 @@ function removePiSession(session){
  fs.rmSync(dir,{recursive:true,force:true});delete session.piSessionFile;
 }
 const projectContextFiles=createProjectContext({db,data,findProject,safeFile,changed});
+const projectMemory=createProjectMemory({db,findProject,changed});
+const council=createCouncil({db,changed,providers:piProviders,data,findProject:activeProject,contextFor:(project,question)=>collectCouncilContext({project,question,safeFile,db,projectContext:projectContextFiles,projectMemory})});
+const researchSearch=createResearchSearch({data});
+const research=createDeepResearch({data,findProject:activeProject,providers:piProviders,search:researchSearch,broadcast,
+ onComplete:r=>workspace.card({projectId:r.projectId,kind:'run',title:(r.status==='incomplete'?'Research needs evidence · ':'Research complete · ')+r.question,summary:'Your '+r.mode+' research report is ready.',runId:r.id,key:'research:'+r.id}),
+ onFailure:r=>workspace.card({projectId:r.projectId,kind:'run',title:'Research interrupted · '+r.question,summary:r.error||r.stage,runId:r.id,key:'research:'+r.id+':'+Date.now()})});
+const library=createLibrary({data});
+function libraryProjectVisible(id){
+ if(!id)return true;
+ try{return activeProject(id).kind!=='self';}catch{return false;}
+}
+function librarySources(kind){
+ if(kind==='reports')return research.listAll().filter(r=>r.status==='completed'||r.status==='incomplete')
+  .filter(r=>libraryProjectVisible(r.projectId)).map(r=>({id:r.id,title:research.get(r.id).reportDetails?.title||r.question,projectId:r.projectId}));
+ if(kind==='council')return (db.councils||[]).filter(c=>c.conclusion&&libraryProjectVisible(c.scopeProjectId))
+  .map(c=>({id:c.id,title:c.question,projectId:c.scopeProjectId}));
+ throw Error('Unknown source type');
+}
+function saveLibrarySource(kind,id){
+ const source=librarySources(kind).find(s=>s.id===id);if(!source)throw Error('Source is unavailable');
+ const existing=library.list(kind).find(i=>i.source?.kind===kind&&i.source?.id===id);if(existing)return library.get(existing.id);
+ const item=kind==='reports'?research.get(id):council.get(id);
+ return library.save({kind,title:source.title.slice(0,200),content:kind==='reports'?item.report:item.conclusion,
+  source:{kind,id,projectId:source.projectId||null,...(kind==='reports'?{mode:item.mode,format:item.template?.format}: {})}});
+}
 function pruneStandaloneChats(nowMs=Date.now()){
  let dirty=false;
  for(const session of db.sessions){
@@ -248,17 +289,18 @@ function chatAttachments(value){
 function runSession(session,prompt,options={}){
  const standalone=!session.projectId;
  const project=standalone?{path:path.join(standaloneDirectory,session.id)}:findProject(session.projectId);
+ if(!standalone&&!options.headless&&session.mode!=='plan')projectMemory.learn(project.id,prompt,session.id);
  const skillCreate=!options.headless&&/^\s*(?:\/(?:plan|build)\s+)*\/skill(?=\s|$)/i.test(prompt);
  const skillRequest=skillCreate||(!options.headless&&/^\s*(?:\/[a-z0-9_-]+\s+)*\/skills(?=\s|$)/i.test(prompt));
  if(skillCreate&&!prompt.replace(/^\s*(?:\/(?:plan|build)\s+)*\/skill\s*/i,'').trim()){
   session.messages.push({role:'assistant',text:'Describe the skill you want to create, for example `/skill Review pull requests for security issues`. I’ll save it to Settings → Skills.',at:now()});
   session.status='completed';session.updated=now();changed();options.onFinished?.(session);return;
  }
- const greeting=!options.headless&&!options.context&&!options.attachments?.length&&!options.files?.length&&!options.referenceIds?.length&&!skillRequest?socialReply(prompt):null;
+ const greeting=!session.customAgent&&!options.headless&&!options.context&&!options.attachments?.length&&!options.files?.length&&!options.referenceIds?.length&&!skillRequest?socialReply(prompt):null;
  if(greeting){
   session.messages.push({role:'assistant',text:greeting,at:now()});session.status='completed';session.updated=now();changed();options.onFinished?.(session);return;
  }
- const capture=!options.headless&&!options.context&&!options.attachments?.length&&!options.files?.length&&!options.referenceIds?.length&&!skillRequest?captureTarget(prompt,session.messages.slice(0,-1)):null;
+ const capture=!session.customAgent&&!options.headless&&!options.context&&!options.attachments?.length&&!options.files?.length&&!options.referenceIds?.length&&!skillRequest?captureTarget(prompt,session.messages.slice(0,-1)):null;
  if(capture){
   const browser=globalThis.workbenchBrowser;
   const currentTab=!promptLinks(prompt).length&&browser?.list().find(tab=>tab.id===session.browserTabId);
@@ -293,14 +335,15 @@ function runSession(session,prompt,options={}){
  try{if(standalone)fs.mkdirSync(chatFiles.generatedDirectory(session),{recursive:true});
  const uploaded=(options.files||[]).map(file=>{
   const target=chatFiles.payload(session,file);
-  return ['text','markdown','html'].includes(file.format)&&file.size<=100000
+  return (['text','markdown','html'].includes(file.format)||/\.svg$/i.test(file.name))&&file.size<=100000
    ?file.name+'\n'+fs.readFileSync(target,'utf8'):file.name+' (local file: '+target+')';
  });
  const attached=[...(options.attachments||[]).map(file=>'--- '+file.name+' ---\n'+file.text),...uploaded].join('\n');
  const artifactInstruction=standalone?'\n\nTo create a viewable file for this chat, put the finished file directly in the artifacts folder in the current working directory. Use a new filename for each output. Supported previews include HTML, Markdown, PDF, DOCX, XLSX, and common image formats.':'';
- const projectContext=standalone?'':(skillRequest?'':projectContextFiles.prompt(project.id))+workspace.refs(project.id,options.referenceIds||[])+pending.text;
+ const projectContext=standalone?'':(skillRequest?'':projectContextFiles.prompt(project.id)+projectMemory.prompt(project.id))+workspace.refs(project.id,options.referenceIds||[])+pending.text;
  const skills=availableSkills(standalone?null:project.path,skillRequest);
  context=expandContext(standalone?null:project.path,prompt,skills)+projectContext+(attached?'\n\nAttached text files:\n'+attached:'')+(skillRequest?(skillDraft?.text||''):artifactInstruction)+(options.context||'')+(!skillRequest&&project.kind==='self'?'\n\nWorkbench self-edit project: edit the frontend in src/, public/, or index.html within this working copy only. Do not modify the running installation, server, credentials, dependency files or app data. Successful Build turns automatically compile a staged release for human review. Do not activate it yourself.':'');}catch(e){session.status='failed';session.messages.push({role:'system',text:e.message,at:now()});finish();return;}
+ if(session.customAgent)context+='\n\nCustom agent: '+session.customAgent.name+'\n'+session.customAgent.instructions;
  context+='\n\nRespond directly to conversational messages without exploring files or running tools. Use only the tools needed for the user’s request. Follow explicitly linked sources and report access failures clearly.';
  const model=validModel(session.model)?session.model:null;
  const plan=skillRequest||session.mode==='plan';
@@ -308,20 +351,23 @@ function runSession(session,prompt,options={}){
   const output={role:'assistant',text:'',at:now()};session.messages.push(output);
   session.status='running';session.updated=now();changed();
   const stream=createAgentStream(output,'pi');
+  let grantSub;
   let timer,grant,failed=false;
   if(globalThis.workbenchBrowser&&!options.headless&&!skillRequest){
    const tabId=globalThis.workbenchBrowser.list().some(tab=>tab.id===session.browserTabId)?session.browserTabId:null;
    grant=agentBrowser.grant({sessionId:session.id,projectId:session.projectId,plan,tabId});
   }
   const flush=()=>{clearTimeout(timer);timer=null;broadcast('agent.output',{sessionId:session.id,messageIndex:session.messages.indexOf(output),message:output});};
+  if(!skillRequest)grantSub=subagents.grant({projectId:session.projectId,agent,model,onEvent:e=>{if(stream.consume(e)&&!timer)timer=setTimeout(flush,50);}});
   const turn=startPiTurn({record:session,project,model,providers:piProviders,connections,data,plan,skillOnly:skillCreate,
-   context:linkedContext(prompt).then(links=>context+links).catch(()=>context),
+   subagents,subagentGrant:grantSub,
+   context:session.customAgent?.id==='seo'?Promise.resolve(context):linkedContext(prompt).then(links=>context+links).catch(()=>context),
    browserGrant:grant,browserService:agentBrowser,tabService:customTabs,onEvent:event=>{
     if(stream.consume(event)&&!timer)timer=setTimeout(flush,50);
    }});
   runs.set(session.id,turn);
   void turn.done.catch(error=>{if(!turn.cancelled){failed=true;stream.plain(error.message||'Pi failed.');}}).finally(()=>{
-   clearTimeout(timer);grant?.close();runs.delete(session.id);
+   clearTimeout(timer);grant?.close();grantSub?.close();runs.delete(session.id);
    session.status=session.cancelled||turn.cancelled?'stopped':output.text||output.events?.length?'completed':'failed';
    // A provider error is reported as a system failure even if it produced a text explanation.
    if(failed)session.status='failed';
@@ -348,6 +394,8 @@ function runSession(session,prompt,options={}){
  if(useCodexRpc)args=['app-server'];
  if(useOpenCodeServer)args=['serve','--hostname','127.0.0.1','--port','0'];
  let browserGrant,browserConfig,browserUrl;
+ const subGrant=!skillRequest&&agentBrowserOrigin?subagents.grant({projectId:session.projectId,agent,model,
+  onEvent:e=>{if(stream.consume(e)){session.updated=now();schedule();}}}):null;
  const tabGrant=!skillRequest&&!standalone&&agentBrowserOrigin?tabTransport.grant(session.projectId,plan):null;
  if(globalThis.workbenchBrowser&&agentBrowserOrigin&&!options.headless&&!skillRequest){
   try{
@@ -356,19 +404,22 @@ function runSession(session,prompt,options={}){
    browserUrl=agentBrowserOrigin+'/api/agent-browser';
   }catch(error){browserGrant?.close();browserGrant=null;console.error('Browser setup:',error.message);}
  }
- if(browserGrant||tabGrant){
-  browserConfig=browserProviderConfig(agent.kind,browserUrl,browserGrant?.token,tabGrant?{token:tabGrant.token,url:agentBrowserOrigin+'/api/agent-tabs'}:null);
+ if(browserGrant||tabGrant||subGrant){
+  browserConfig=browserProviderConfig(agent.kind,browserUrl,browserGrant?.token,tabGrant?{token:tabGrant.token,url:agentBrowserOrigin+'/api/agent-tabs'}:null,
+   subGrant?{token:subGrant.token,url:agentBrowserOrigin+'/api/agent-subagents'}:null);
   browserConfig.env.GOODSTUFF_BROWSER_PLAN=plan?'1':'0';
   if(agent.kind==='codex')args=[...browserConfig.args,...args];else args.push(...browserConfig.args);
   if(browserGrant)context+='\n\nThe in-app browser is available through '+JSON.stringify(browserConfig.command)+'. Run it with navigate URL, inspect, screenshot [file], click selector, or fill selector value. On PowerShell invoke the quoted command with &. Use browser actions only when requested.';
   if(tabGrant)context+='\n\nProject custom tabs are available through the goodstuff_tabs MCP server where supported, or run '+JSON.stringify(browserConfig.tabsCommand)+' with a tool name and JSON argument object. On PowerShell invoke the quoted command with &. You can pass - as the argument object and pipe JSON into the command to preserve quotes. Tools are list_tabs, read_tab, create_tab, update_tab and delete_tab. Read the revision before updating. Only modify tabs when requested.';
+  if(subGrant)context+='\n\nUse the goodstuff_subagents MCP tool delegate_research when independent read-only research or review would help. Supply task and up to eight project-relative text paths. Apply changes yourself.';
  }
- const closeBrowserGrant=()=>{browserGrant?.close();tabGrant?.close();browserConfig?.close();};
+ const closeBrowserGrant=()=>{browserGrant?.close();tabGrant?.close();subGrant?.close();browserConfig?.close();};
  // Windows npm shims require cmd. Pass prompt via stdin except Gemini's CLI argument.
- const winShim=process.platform==='win32'&&/\.(cmd|bat)$/i.test(executable);
+ const direct=directNodeShim(executable);
+ const winShim=!direct&&process.platform==='win32'&&/\.(cmd|bat)$/i.test(executable);
  
  let child;
- try{child=spawn(winShim?'cmd.exe':executable,winShim?['/d','/s','/c', '""'+executable+'" '+args.map(a=>'"'+a.replaceAll('"','""')+'"').join(' ')+'"']:args,{cwd:project.path,stdio:['pipe','pipe','pipe'],windowsHide:true,windowsVerbatimArguments:winShim,env:{...process.env,...browserConfig?.env,...(useOpenCodeServer?{OPENCODE_SERVER_PASSWORD:openCodePassword}:{})}});}
+ try{child=spawn(direct?.executable||(winShim?'cmd.exe':executable),direct?[...direct.args,...args]:winShim?['/d','/s','/c', '""'+executable+'" '+args.map(a=>'"'+a.replaceAll('"','""')+'"').join(' ')+'"']:args,{cwd:project.path,stdio:['pipe','pipe','pipe'],windowsHide:true,windowsVerbatimArguments:winShim,env:{...process.env,...browserConfig?.env,...(useOpenCodeServer?{OPENCODE_SERVER_PASSWORD:openCodePassword}:{})}});}
  catch(e){closeBrowserGrant();session.status='failed';session.messages.push({role:'system',text:e.message,at:now()});finish();return;}
  runs.set(session.id,child);session.status='running';session.updated=now();
  const output={role:'assistant',text:'',at:now()};session.messages.push(output);changed();
@@ -377,10 +428,16 @@ function runSession(session,prompt,options={}){
  const prepared=linkedContext(prompt).then(links=>context+links).catch(()=>context);
  let readyContext=context;
  const rpc=useCodexRpc?createCodexRpc({child,session,project,getContext:()=>readyContext,plan,model,effort,emit:e=>stream.consume(e),fail:message=>{rpcFailure=message;stream.plain(message);}}):null;
+ const originalChildKill=child.kill.bind(child);
  function stopOpenCode(){
   if(!child.pid)return;
-  if(process.platform==='win32')spawnSync('taskkill.exe',['/PID',String(child.pid),'/T','/F'],{windowsHide:true,timeout:5000,stdio:'ignore'});
-  else child.kill();
+  if(process.platform==='win32'){
+   const result=spawnSync('taskkill.exe',['/PID',String(child.pid),'/T','/F'],{windowsHide:true,timeout:5000,stdio:'ignore'});
+   if(result.status!==0)originalChildKill();
+  }else originalChildKill();
+  // OpenCode streams through HTTP. Release inherited pipes even if a shim
+  // leaves a descendant holding them open after shutdown.
+  child.stdin.destroy();child.stdout.destroy();child.stderr.destroy();
  }
  if(useOpenCodeServer)child.kill=()=>{stopOpenCode();return true;};
  const openCode=useOpenCodeServer?createOpenCodeServer({child,session,project,context:prepared,plan,model,password:openCodePassword,emit:e=>{stream.consume(e);session.updated=now();schedule();},fail:message=>{rpcFailure=message;stream.plain(message);},stop:stopOpenCode}):null;
@@ -412,7 +469,8 @@ function createSession(body){
  const p=body.projectId?activeProject(body.projectId):null;if(p?.kind==='self')selfEdit.requireIdle();const prompt=String(body.prompt||'').trim();if(!prompt)throw Error('Enter a prompt');
  const refs=body.referenceIds||[],attachments=chatAttachments(body.attachments);
  if(p)workspace.refs(p.id,refs);else if(refs.length)throw Error('Project references require a project');
- const session={id:id(),projectId:p?.id??null,agent:body.agent||'pi',model:validModel(body.model)?body.model:null,effort:validEffort(body.effort),mode:body.mode==='plan'?'plan':'build',title:String(body.title||prompt.split('\n')[0]).slice(0,72),status:'queued',created:now(),updated:now(),referenceIds:body.referenceIds||[],messages:[{role:'user',text:prompt,referenceIds:refs,at:now(),...(attachments.length?{attachments}:{})}]};
+ const custom=body.customAgentId?customAgents.get(body.customAgentId):null;
+ const session={id:id(),projectId:p?.id??null,agent:custom?'pi':body.agent||'pi',model:custom?custom.model||null:validModel(body.model)?body.model:null,effort:validEffort(body.effort),mode:body.mode==='plan'?'plan':'build',title:String(body.title||prompt.split('\n')[0]).slice(0,72),status:'queued',created:now(),updated:now(),referenceIds:body.referenceIds||[],messages:[{role:'user',text:prompt,referenceIds:refs,at:now(),...(attachments.length?{attachments}:{})}],...(custom?{customAgent:{id:custom.id,name:custom.name,instructions:custom.instructions}}:{})};
  const files=chatFiles.saveUploads(session,body.uploads,now());
  if(files.length)session.messages[0].files=files;
  db.sessions.unshift(session);runSession(session,prompt,{referenceIds:refs,attachments,files});return session;
@@ -471,6 +529,14 @@ export function startServer(port=Number(process.env.WORKBENCH_PORT||4317)){
  const chatCleanup=setInterval(pruneStandaloneChats,60*60*1000);chatCleanup.unref();
  const server=http.createServer(async(req,res)=>{
   const requestUrl=new URL(req.url,'http://localhost');
+  if(requestUrl.pathname.startsWith('/api/artifact-assets/')&&artifactPreviews.serve(req,res,requestUrl))return;
+  if(requestUrl.pathname==='/api/agent-subagents'){
+   const token=String(req.headers.authorization||'').replace(/^Bearer /,'');
+   if(!directLoopback(req)||req.headers.origin||req.headers.forwarded||req.headers['x-forwarded-for']||!subagents.has(token))return json(res,403,{error:'Subagent access denied'});
+   if(req.method!=='POST'){res.writeHead(405,{Allow:'POST'});return res.end();}
+   try{const result=await subagents.rpc(token,await body(req,64000));if(!result){res.writeHead(202);return res.end();}return json(res,200,result);}
+   catch(error){return json(res,400,{error:error.message});}
+  }
   if(requestUrl.pathname==='/api/agent-tabs'){
    const token=String(req.headers.authorization||'').replace(/^Bearer /,'');
    if(!directLoopback(req)||req.headers.origin||req.headers.forwarded||req.headers['x-forwarded-for']||!tabTransport.has(token))return json(res,403,{error:'Tab access denied'});
@@ -541,7 +607,104 @@ export function startServer(port=Number(process.env.WORKBENCH_PORT||4317)){
    const ext=path.extname(f);res.writeHead(200,{'Content-Type':({'.html':'text/html','.js':'text/javascript','.mjs':'text/javascript','.css':'text/css','.svg':'image/svg+xml','.png':'image/png','.webmanifest':'application/manifest+json','.json':'application/json','.ttf':'font/ttf','.woff2':'font/woff2'})[ext]||'application/octet-stream','X-Content-Type-Options':'nosniff','Cache-Control':ext==='.html'?'no-store':'no-cache',...(ext==='.html'?{'X-Frame-Options':'DENY'}:{})});fs.createReadStream(f).pipe(res);return;
   }
   try{
-   const b=req.method==='GET'?{}:await body(req);
+   const b=req.method==='GET'?{}:await body(req,route.startsWith('/api/library')?12_000_000:4_000_000);
+   if(route==='/api/file-browser/open'&&req.method==='POST')return json(res,200,artifactPreviews.grantFile(b));
+   if(route==='/api/artifact-preview'&&req.method==='POST')return json(res,200,artifactPreviews.grant(b));
+   if(route==='/api/artifact-preview/close'&&req.method==='POST'){artifactPreviews.close(b.token);return json(res,200,{ok:true});}
+   if(route==='/api/styled-export'&&req.method==='GET'){
+    const kind=url.searchParams.get('kind'),id=url.searchParams.get('id');
+    let item;
+    if(kind==='library')item=library.get(id);
+    else{
+     const source=librarySources(kind).find(s=>s.id===id);if(!source)throw Error('Source is unavailable');
+     item={title:source.title,content:kind==='reports'?research.get(id).report:council.get(id).conclusion};
+    }
+    if(typeof item.content!=='string')throw Error('No text content to export');
+    const result=styledExport(item,url.searchParams.get('format'));
+    res.writeHead(200,{'Content-Type':result.mime,'Content-Length':result.bytes.length,'Cache-Control':'no-store','X-Content-Type-Options':'nosniff',
+     'Content-Disposition':"attachment; filename*=UTF-8''"+encodeURIComponent(result.name)});
+    return res.end(result.bytes);
+   }
+   if(route==='/api/custom-agents'&&req.method==='GET')return json(res,200,customAgents.list());
+   if(route==='/api/custom-agents'&&req.method==='POST')return json(res,201,customAgents.upsert(b));
+   if(route==='/api/custom-agents'&&req.method==='PUT')return json(res,200,customAgents.upsert(b,b.id));
+   if(route==='/api/custom-agents'&&req.method==='DELETE')return json(res,200,customAgents.remove(b.id));
+   if(route==='/api/custom-agents/draft'&&req.method==='POST'){
+    const request=String(b.request||'').trim();if(!request||request.length>10000)throw Error('Describe the agent in up to 10,000 characters');
+    const model=b.model||piProviders.models()[0]?.id;if(!validModel(model))throw Error('Configure a Pi provider and select a model first');
+    const record={id:id(),effort:'medium'};
+    const output={role:'assistant',text:''},stream=createAgentStream(output,'pi');
+    const turn=startPiTurn({record,project:{path:root},model,providers:piProviders,data,skillOnly:true,
+     context:Promise.resolve('Create a custom agent configuration from the user request. Return only JSON with string fields name, description, instructions. Write complete actionable instructions including scope and honest tool limitations. User request:\n'+request),
+     onEvent:event=>stream.consume(event)});
+    const timer=setTimeout(()=>turn.kill(),120000);timer.unref();
+    try{
+     await turn.done;
+     if(turn.cancelled)throw Error('Agent creation timed out');
+     const raw=output.text.trim().replace(/^```(?:json)?\s*|\s*```$/g,'');
+     let draft;try{draft=JSON.parse(raw);}catch{throw Error('The model did not return a valid agent configuration. Try again.');}
+     if(typeof draft.name!=='string'||typeof draft.instructions!=='string')throw Error('The model returned an incomplete configuration');
+     return json(res,200,{name:draft.name.slice(0,100),description:String(draft.description||'').slice(0,300),instructions:draft.instructions.slice(0,50000),model});
+    }finally{clearTimeout(timer);fs.rmSync(path.join(data,'pi-sessions',record.id),{recursive:true,force:true});}
+   }
+   if(route==='/api/library'&&req.method==='GET')return json(res,200,library.list(url.searchParams.get('kind')||undefined));
+   if(route==='/api/library'&&req.method==='POST'){
+    const {kind,title,description,tags,content,file}=b;
+    return json(res,201,library.save({kind,title,description,tags,content,file}));
+   }
+   if(route==='/api/library'&&req.method==='PUT'){
+    const {title,description,tags,content,file}=b;
+    return json(res,200,library.save({title,description,tags,content,file},b.id));
+   }
+   if(route==='/api/library'&&req.method==='DELETE')return json(res,200,library.remove(b.id));
+   if(route==='/api/library/item'&&req.method==='GET')return json(res,200,library.get(url.searchParams.get('id')));
+   if(route==='/api/library/sources'&&req.method==='GET')return json(res,200,librarySources(url.searchParams.get('kind')));
+   if(route==='/api/library/import'&&req.method==='POST')return json(res,201,saveLibrarySource(b.kind,b.id));
+   if(route==='/api/library/file'&&req.method==='GET'){
+    const {metadata,bytes}=library.file(url.searchParams.get('id'));
+    const name=encodeURIComponent(metadata.name).replace(/['()*]/g,c=>'%'+c.charCodeAt(0).toString(16));
+    const inline=metadata.mime.startsWith('image/')&&!url.searchParams.has('download');
+    res.writeHead(200,{'Content-Type':metadata.mime,'Content-Length':bytes.length,'Cache-Control':'no-store','X-Content-Type-Options':'nosniff',
+     'Content-Security-Policy':"default-src 'none'; sandbox",'Content-Disposition':(inline?'inline':'attachment')+"; filename*=UTF-8''"+name});
+    return res.end(bytes);
+   }
+   if(route==='/api/library/export'&&req.method==='GET'){
+    const item=library.get(url.searchParams.get('id'));if(item.kind!=='reports')throw Error('Choose a saved report');
+    const bytes=researchBundle({id:item.id,report:item.content,mode:item.source?.mode,template:{format:item.source?.format}});
+    res.writeHead(200,{'Content-Type':'application/zip','Content-Disposition':'attachment; filename="report-'+item.id+'.zip"','Content-Length':bytes.length,'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'});
+    return res.end(bytes);
+   }
+   if(route==='/api/research/config'&&req.method==='GET')return json(res,200,{...researchSearch.status(),models:piProviders.models(),agents:researchAgents});
+   if(route==='/api/research/config'&&req.method==='POST'){
+    if(!directLoopback(req,true)||req.headers.forwarded||req.headers['x-forwarded-for'])return json(res,403,{error:'Configure search from the desktop app.'});
+    return json(res,200,b.provider?researchSearch.select(b.provider):researchSearch.configure(b.apiKey));
+   }
+   if(route==='/api/research/templates'&&req.method==='GET')return json(res,200,research.templateList());
+   if(route==='/api/research/templates'&&req.method==='POST')return json(res,201,research.putTemplate(b));
+   if(route==='/api/research'&&req.method==='GET'){
+    const projectId=url.searchParams.get('project');
+    return json(res,200,projectId?research.list(projectId):url.searchParams.get('scope')==='global'?research.listAll().filter(r=>!r.projectId):research.listAll());
+   }
+   if(route==='/api/research'&&req.method==='POST')return json(res,201,research.start(b));
+   if(route==='/api/research/export'&&req.method==='GET'){
+    const run=research.get(url.searchParams.get('id'));if(run.projectId)activeProject(run.projectId);
+    const bytes=researchBundle(run);
+    res.writeHead(200,{'Content-Type':'application/zip','Content-Disposition':'attachment; filename="research-'+run.id+'.zip"','Content-Length':bytes.length,'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'});
+    return res.end(bytes);
+   }
+   if(['/api/research/run','/api/research/stop','/api/research/resume'].includes(route)){
+    const run=research.get(req.method==='GET'?url.searchParams.get('id'):b.id);if(run.projectId)activeProject(run.projectId);
+    if(route==='/api/research/run'&&req.method==='GET')return json(res,200,run);
+    if(route==='/api/research/run'&&req.method==='DELETE'){research.remove(run.id);return json(res,200,{ok:true});}
+    if(route==='/api/research/stop'&&req.method==='POST')return json(res,200,research.stop(run.id));
+    if(route==='/api/research/resume'&&req.method==='POST')return json(res,200,research.resume(run.id));
+   }
+   if(route==='/api/council/models'&&req.method==='GET')return json(res,200,{models:piProviders.models()});
+   if(route==='/api/council'&&req.method==='GET')return json(res,200,council.list(url.searchParams.get('project')));
+   if(route==='/api/council/discussion'&&req.method==='GET')return json(res,200,council.get(url.searchParams.get('id')));
+   if(route==='/api/council'&&req.method==='POST')return json(res,201,council.start(b));
+   if(route==='/api/council/stop'&&req.method==='POST')return json(res,200,council.stop(b.id));
+   if(route==='/api/council'&&req.method==='DELETE')return json(res,200,council.remove(b.id));
    if(route==='/api/mobile/devices'&&req.method==='GET'){
     if(!directLoopback(req))return json(res,403,{error:'Manage paired phones from the desktop app.'});
     return json(res,200,{devices:mobilePairing.list()});
@@ -584,7 +747,7 @@ export function startServer(port=Number(process.env.WORKBENCH_PORT||4317)){
    if(route==='/api/projects/overview'&&req.method==='GET'){
     const project=findProject(url.searchParams.get('project'));
     const overview=await projectOverview(project,safeFile);
-    return json(res,200,{...overview,context:projectContextFiles.saved(project.id)});
+    return json(res,200,{...overview,context:projectContextFiles.saved(project.id),memory:projectMemory.get(project.id)});
    }
    if(route==='/api/projects/logo'&&req.method==='GET'){
     const project=findProject(url.searchParams.get('id'));
@@ -593,6 +756,9 @@ export function startServer(port=Number(process.env.WORKBENCH_PORT||4317)){
     if(!fs.existsSync(file))throw Error('Project image not found');
     res.writeHead(200,{'Content-Type':project.appearance.mime,'Content-Length':fs.statSync(file).size,'Cache-Control':'private, max-age=3600','X-Content-Type-Options':'nosniff','Content-Security-Policy':"default-src 'none'; sandbox"});
     return fs.createReadStream(file).pipe(res);
+   }
+   if(route==='/api/projects/memory'&&req.method==='POST'){
+    return json(res,200,projectMemory.update(b.projectId,b.action,b));
    }
    if(route==='/api/projects/context'&&req.method==='POST'){
     if(b.action==='rules')return json(res,200,projectContextFiles.setRules(b.projectId,b.rules,b.base));
@@ -670,7 +836,7 @@ export function startServer(port=Number(process.env.WORKBENCH_PORT||4317)){
     res.writeHead(200,{'Content-Type':mime,'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'});return fs.createReadStream(f).pipe(res);
    }
    if(route==='/api/references'&&req.method==='POST')return json(res,201,workspace.reference(b));
-   if(route==='/api/references'&&req.method==='GET'){const pid=url.searchParams.get('project');findProject(pid);return json(res,200,db.references.filter(r=>r.projectId===pid));}
+   if(route==='/api/references'&&req.method==='GET'){const pid=url.searchParams.get('project');findProject(pid);const rid=url.searchParams.get('id');if(rid){const ref=db.references.find(r=>r.projectId===pid&&r.id===rid);if(!ref)throw Error('Reference not found');return json(res,200,ref);}return json(res,200,db.references.filter(r=>r.projectId===pid).map(({text,...reference})=>reference));}
    if(route==='/api/inbox/action'&&req.method==='POST'){if(b.action==='read-updates')return json(res,200,workspace.readUpdates(b.ids));if(b.action==='see-reviews')return json(res,200,workspace.markReviewsSeen(b.ids));const item=db.inbox.find(i=>i.id===b.id);if(item?.kind==='self-update'){if(b.action==='reject'&&db.selfEdit.candidate?.cardId===item.id)return json(res,200,selfEdit.reject(db.selfEdit.candidate.id));throw Error('Use Self edit to review and activate the interface.');}return json(res,200,workspace.decide(b.id,b.action,b.note));}
    if(route==='/api/inbox/scan'&&req.method==='POST')return json(res,200,workspace.scanReviews(b.projectId));
    if(route==='/api/artifacts'&&req.method==='GET')return json(res,200,workspace.artifacts(url.searchParams.get('project')));
@@ -782,10 +948,14 @@ export function startServer(port=Number(process.env.WORKBENCH_PORT||4317)){
    if(route==='/api/projects'&&req.method==='DELETE'){
     const project=findProject(b.id);
     if([...db.sessions,...db.jobs].some(item=>item.projectId===project.id&&runs.has(item.id)))throw Error('Stop active runs before removing the project');
+    research.assertIdleProject(project.id);
     if(project.kind==='self')selfEdit.detach(project.id);
     const logo=path.join(logosDir,project.id);if(fs.existsSync(logo))fs.unlinkSync(logo);
     previews.disposeProject(project.id);
     projectContextFiles.removeProject(project.id);
+    projectMemory.removeProject(project.id);
+    council.removeProject(project.id);
+    research.removeProject(project.id);
     for(const [key,terminal] of terminals)if(terminal.projectId===project.id){terminal.proc.kill();terminals.delete(key);}
     if(project.kind==='self'){
      for(const session of db.sessions.filter(item=>item.projectId===project.id)){
@@ -930,7 +1100,7 @@ export function startServer(port=Number(process.env.WORKBENCH_PORT||4317)){
   ws.on('close',()=>clients.delete(ws));
  });
  server.listen(port,listenHost,()=>{agentBrowserOrigin='http://127.0.0.1:'+server.address().port;console.log('Workbench runtime listening on '+listenHost+':'+server.address().port);triggers.start();scheduleTimer=setInterval(runSchedules,15000);scheduleTimer.unref();});
- server.on('close',()=>{previews.close();clearInterval(chatCleanup);triggers.stop();clearInterval(scheduleTimer);for(const j of db.jobs.filter(j=>j.status==='running')){j.cancelled=true;runs.get(j.id)?.kill();}});
+ server.on('close',()=>{research.close();council.close();previews.close();clearInterval(chatCleanup);triggers.stop();clearInterval(scheduleTimer);for(const j of db.jobs.filter(j=>j.status==='running')){j.cancelled=true;runs.get(j.id)?.kill();}});
  return server;
 }
 if(process.argv[1]&&path.resolve(process.argv[1])===fileURLToPath(import.meta.url)){

@@ -14,6 +14,9 @@ import android.webkit.WebResourceRequest;
 import android.webkit.WebResourceResponse;
 import android.webkit.WebSettings;
 import android.webkit.WebChromeClient;
+import android.webkit.ValueCallback;
+import android.provider.MediaStore;
+import android.content.ClipData;
 import android.webkit.PermissionRequest;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
@@ -35,6 +38,9 @@ public final class MainActivity extends Activity {
     private WebView web;
     private String desktopHost;
     private PermissionRequest cameraRequest;
+    private ValueCallback<Uri[]> fileCallback;
+    private Uri captureUri;
+    private static final int FILE_PICK=51, PHOTO_CAPTURE=52;
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
@@ -56,12 +62,25 @@ public final class MainActivity extends Activity {
         settings.setJavaScriptEnabled(true);
         settings.setDomStorageEnabled(true);
         settings.setAllowFileAccess(false);
-        settings.setAllowContentAccess(false);
+        settings.setAllowContentAccess(true);
         settings.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
         settings.setUserAgentString(settings.getUserAgentString() + " GoodstuffAndroid");
         web.addJavascriptInterface(new ProviderNetwork(), "GoodstuffNetwork");
         web.addJavascriptInterface(new DesktopConnection(), "GoodstuffDevice");
         web.setWebChromeClient(new WebChromeClient() {
+            @Override public boolean onShowFileChooser(WebView view,ValueCallback<Uri[]> callback,FileChooserParams params) {
+                Uri current=Uri.parse(view.getUrl()==null?"":view.getUrl());
+                if(!"https".equals(current.getScheme())||!(HOST.equals(current.getHost())||(desktopHost!=null&&desktopHost.equals(current.getHost()))))return false;
+                if(fileCallback!=null)fileCallback.onReceiveValue(null);
+                fileCallback=callback;
+                if(params.isCaptureEnabled()){
+                    if(checkSelfPermission(Manifest.permission.CAMERA)!=PackageManager.PERMISSION_GRANTED)
+                        requestPermissions(new String[]{Manifest.permission.CAMERA},42);
+                    else launchCapture();
+                }else try{startActivityForResult(params.createIntent(),FILE_PICK);}
+                catch(ActivityNotFoundException error){finishFile(null);}
+                return true;
+            }
             @Override public void onPermissionRequest(PermissionRequest request) {
                 runOnUiThread(() -> {
                     if (!HOST.equals(request.getOrigin().getHost()) || !java.util.Arrays.asList(request.getResources()).contains(PermissionRequest.RESOURCE_VIDEO_CAPTURE)) { request.deny(); return; }
@@ -104,11 +123,49 @@ public final class MainActivity extends Activity {
         if(saved!=null){desktopHost=Uri.parse(saved).getHost();web.loadUrl(saved);}else web.loadUrl(HOME);
     }
 
+    private void finishFile(Uri[] result) {
+        if(fileCallback!=null){fileCallback.onReceiveValue(result);fileCallback=null;}
+        captureUri=null;
+    }
+    private void launchCapture() {
+        try{
+            captureUri=CaptureProvider.create(this);
+            Intent intent=new Intent(MediaStore.ACTION_IMAGE_CAPTURE);
+            intent.putExtra(MediaStore.EXTRA_OUTPUT,captureUri);
+            intent.setClipData(ClipData.newRawUri("Camera",captureUri));
+            intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION|Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
+            startActivityForResult(intent,PHOTO_CAPTURE);
+        }catch(Exception error){finishFile(null);}
+    }
+    @Override protected void onActivityResult(int requestCode,int resultCode,Intent data) {
+        super.onActivityResult(requestCode,resultCode,data);
+        if(requestCode==PHOTO_CAPTURE){finishFile(resultCode==RESULT_OK&&captureUri!=null?new Uri[]{captureUri}:null);return;}
+        if(requestCode==FILE_PICK){
+            if(resultCode!=RESULT_OK||data==null){finishFile(null);return;}
+            ClipData clip=data.getClipData();
+            if(clip!=null){Uri[] values=new Uri[clip.getItemCount()];for(int i=0;i<values.length;i++)values[i]=clip.getItemAt(i).getUri();finishFile(values);}
+            else finishFile(data.getData()==null?null:new Uri[]{data.getData()});
+        }
+    }
+
     private WebResourceResponse missing() {
         return new WebResourceResponse("text/plain", "UTF-8", 404, "Not Found", new HashMap<>(), new java.io.ByteArrayInputStream(new byte[0]));
     }
 
     private final class DesktopConnection {
+        @JavascriptInterface public void openExternal(String address) {
+            try {
+                Uri uri=Uri.parse(address);
+                if (desktopHost==null || !"https".equals(uri.getScheme()) || !desktopHost.equals(uri.getHost())
+                        || uri.getPort()!=8443 || uri.getUserInfo()!=null || uri.getQuery()!=null || uri.getFragment()!=null
+                        || uri.getPath()==null || !uri.getPath().matches("/api/artifact-assets/[A-Za-z0-9_-]{43}/.+")
+                        || java.util.Arrays.asList(uri.getPath().split("/")).contains("..") || uri.getPath().contains("\\"))
+                    throw new IllegalArgumentException("Invalid preview link");
+                runOnUiThread(() -> {
+                    try { startActivity(new Intent(Intent.ACTION_VIEW, uri)); } catch (ActivityNotFoundException ignored) { }
+                });
+            } catch (Exception ignored) { }
+        }
         @JavascriptInterface public void openLocal() {
             getPreferences(MODE_PRIVATE).edit().remove("desktop-url").apply();
             desktopHost=null;
@@ -136,6 +193,7 @@ public final class MainActivity extends Activity {
 
     @Override public void onRequestPermissionsResult(int requestCode,String[] permissions,int[] grantResults) {
         super.onRequestPermissionsResult(requestCode,permissions,grantResults);
+        if(requestCode==42){if(grantResults.length>0&&grantResults[0]==PackageManager.PERMISSION_GRANTED)launchCapture();else finishFile(null);return;}
         if(requestCode==41 && cameraRequest!=null){
             if(grantResults.length>0&&grantResults[0]==PackageManager.PERMISSION_GRANTED)cameraRequest.grant(new String[]{PermissionRequest.RESOURCE_VIDEO_CAPTURE});
             else cameraRequest.deny();

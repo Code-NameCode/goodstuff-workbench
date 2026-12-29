@@ -4,6 +4,7 @@ const fs=require('node:fs');
 const electron = require('electron');
 const {app,ipcMain,WebContentsView,BrowserWindow,shell,safeStorage,Menu,dialog,Tray,clipboard} = electron;
 const path=require('node:path');
+const {createNeuralSpeech}=require('./neural-speech.cjs');
 let win,server,desktopOrigin,tray,quitting=false,mobileUrl='',mobileError='';
 const tailscalePath=process.platform==='win32'?'C:\\Program Files\\Tailscale\\tailscale.exe':'tailscale';
 function tailscale(args){return new Promise((resolve,reject)=>execFile(tailscalePath,args,{windowsHide:true,timeout:15000},(error,stdout)=>error?reject(error):resolve(stdout)));}
@@ -91,6 +92,7 @@ function speakText(text){
   'Add-Type -AssemblyName System.Speech',
   '$voice = New-Object System.Speech.Synthesis.SpeechSynthesizer',
   '$words = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String([Console]::In.ReadToEnd()))',
+  '$voice.Rate = -1',
   'try { $voice.Speak($words) } finally { $voice.Dispose() }'
  ].join('; ');
  return new Promise((resolve,reject)=>{
@@ -107,6 +109,11 @@ function speakText(text){
  });
 }
 async function create(){
+ const synthesizeSpeech=createNeuralSpeech(app.isPackaged?path.join(app.getPath('userData'),'speech-models'):path.join(__dirname,'..','.speech-cache'));
+ ipcMain.handle('speech:synthesize',(event,text)=>{
+  if(!trusted(event))throw Error('Access denied');
+  return synthesizeSpeech(text);
+ });
  if(safeStorage.isEncryptionAvailable() && (process.platform!=='linux'||safeStorage.getSelectedStorageBackend()!=='basic_text'))globalThis.workbenchSecretStorage={
   encrypt:s=>safeStorage.encryptString(s),decrypt:b=>safeStorage.decryptString(b)
  };

@@ -2,6 +2,7 @@ import React, {memo,useState} from 'react';
 import DOMPurify from 'dompurify';
 import {marked} from 'marked';
 import MarkdownPreview from './MarkdownPreview.jsx';
+import ArtifactRuntime from './ArtifactRuntime.jsx';
 import './chat-markdown.css';
 
 const policy = "default-src 'none'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'";
@@ -15,7 +16,7 @@ export function RenderedFile({html,title}) {
  return <iframe className="rendered-file" title={title} sandbox="" srcDoc={body}/>;
 }
 export function TextPreview({file,content,projectId,onOpen}) {
- if(/\.html?$/i.test(file))return <RenderedFile title={file} html={content}/>;
+ if(/\.html?$/i.test(file))return <ArtifactRuntime key={(projectId||'')+':'+file} file={file} content={content} projectId={projectId}/>;
  return <MarkdownPreview file={file} content={content} projectId={projectId} onOpen={onOpen}/>;
 }
 export function OfficePreview({doc}) {

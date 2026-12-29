@@ -87,7 +87,8 @@ export const ComposerInput=forwardRef(function ComposerInput({value,onChange,pro
    if(e.key==='ArrowDown'||e.key==='ArrowUp'){e.preventDefault();I(i=>(i+(e.key==='ArrowDown'?1:-1)+items.length)%items.length);return;}
    if((e.key==='Enter'&&!e.ctrlKey&&!e.metaKey)||e.key==='Tab'){e.preventDefault();choose(items[index]||items[0]);return;}
   }
-  if(e.key==='Enter'&&!e.shiftKey&&!e.nativeEvent.isComposing){e.preventDefault();submit();}
+  const touch=window.matchMedia('(hover:none) and (pointer:coarse)').matches;
+  if(e.key==='Enter'&&!e.shiftKey&&!e.nativeEvent.isComposing&&(!touch||e.ctrlKey||e.metaKey)){e.preventDefault();submit();}
  }
  const menuLabel=match?.[1]==='/'?'Skills and commands':'Project references';
  return <>

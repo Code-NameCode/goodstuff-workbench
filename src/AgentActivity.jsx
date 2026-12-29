@@ -1,5 +1,5 @@
 import React,{useEffect,useState} from 'react';
-import {Brain,Check,ChevronRight,LoaderCircle,Terminal,TriangleAlert,Wrench} from 'lucide-react';
+import {Brain,Check,ChevronRight,LoaderCircle,Terminal,TriangleAlert,Wrench,Users} from 'lucide-react';
 import './agent-activity.css';
 import {thoughtDuration,durationLabel} from '../server/chat-time.mjs';
 
@@ -49,7 +49,7 @@ function ActivityItem({event,onPermission}){
  const [pending,setPending]=useState(false);
  useEffect(()=>{if(event.permissionId)setOpen(true);},[event.permissionId]);
  async function decide(decision){setPending(true);try{await onPermission(event.permissionId,decision);}finally{setPending(false);}}
- const Icon=event.type==='thinking'?Brain:event.label==='Command'?Terminal:Wrench;
+ const Icon=event.type==='subagent'?Users:event.type==='thinking'?Brain:event.label==='Command'?Terminal:Wrench;
  return <details className={'agent-event '+event.type} open={open} onToggle={e=>setOpen(e.currentTarget.open)}>
   <summary><Icon size={14} aria-hidden="true"/><span>{event.label}</span>
    {event.status==='running'?<AgentSpinner/>:event.status==='failed'?<TriangleAlert size={13} aria-label="Failed"/>:<Check size={13} aria-label="Completed"/>}

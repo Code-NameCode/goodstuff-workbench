@@ -12,7 +12,7 @@ export default function CommandPalette({api,state,projectId,tabs,kinds,actions,c
   const items=[
    {id:'nav:new',kind:'nav',title:'New session',detail:'Create an agent session',run:actions.newSession},
    {id:'nav:inbox',kind:'nav',title:'Open Inbox',detail:'Review agent activity',run:()=>actions.go('Inbox')},
-   {id:'nav:self-edit',kind:'nav',title:'Open Self edit',detail:'Change and review the Workbench interface',run:()=>actions.go('Self edit')},
+   {id:'nav:research',kind:'nav',title:'Open Deep Research',detail:'Manage background research agents and reports',run:()=>actions.go('Deep Research')},
    {id:'nav:automations',kind:'nav',title:'Open Automations',detail:'Manage background triggers',run:()=>actions.go('Automations')},
    ...state.projects.map(p=>({id:'project:'+p.id,kind:'project',title:p.name,detail:'Open project',run:()=>actions.openProject(p.id)})),
    ...state.sessions.map(s=>({id:'session:'+s.id,kind:'session',title:s.title,detail:'Session · '+(state.projects.find(p=>p.id===s.projectId)?.name||''),run:()=>actions.selectSession(s)})),
@@ -21,7 +21,7 @@ export default function CommandPalette({api,state,projectId,tabs,kinds,actions,c
    ...(state.references||[]).map(r=>({id:'ref:'+r.id,kind:'reference',title:'Attach '+r.title,detail:r.kind+' · '+(state.projects.find(p=>p.id===r.projectId)?.name||''),run:()=>actions.attach(r)})),
    ...[...(state.triggers||[]),...(state.schedules||[])].map(t=>({id:'trigger:'+t.id,kind:'job',title:'Run '+t.name,detail:'Background task',run:()=>actions.runJob(t)})),
    ...emails.map(m=>({id:'email:'+m.threadId,kind:'email',title:'Attach email: '+m.subject,detail:m.from,run:()=>actions.attachEmail(m)})),
-   ...results.flatMap(r=>r.kind==='skill'?[{...r,id:'skill:'+r.projectId+':'+r.name,title:'Use /'+r.name,run:()=>actions.skill(r)},{...r,id:'run-skill:'+r.projectId+':'+r.name,title:'Run /'+r.name+' now',detail:'Start agent session · '+r.detail,run:()=>actions.runSkill(r)}]:[
+   ...results.filter(r=>!r.projectId||state.projects.some(p=>p.id===r.projectId)).flatMap(r=>r.kind==='skill'?[{...r,id:'skill:'+r.projectId+':'+r.name,title:'Use /'+r.name,run:()=>actions.skill(r)},{...r,id:'run-skill:'+r.projectId+':'+r.name,title:'Run /'+r.name+' now',detail:'Start agent session · '+r.detail,run:()=>actions.runSkill(r)}]:[
     {...r,id:'open:'+r.projectId+':'+r.path,title:r.path,run:()=>actions.openFile(r)},
     {...r,id:'attach:'+r.projectId+':'+r.path,kind:'reference',title:'Attach '+r.path,run:()=>actions.attachFile(r)}
    ])

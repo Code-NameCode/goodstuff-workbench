@@ -1,4 +1,6 @@
-export const attachmentTypes='.txt,.md,.markdown,.html,.htm,.csv,.json,.js,.ts,.css,.py,.pdf,.docx,.xlsx,.png,.jpg,.jpeg,.gif,.webp,.mp3,.wav,.mp4,.webm';
+export const attachmentTypes='.txt,.md,.markdown,.html,.htm,.csv,.json,.js,.ts,.css,.py,.pdf,.docx,.xlsx,.png,.jpg,.jpeg,.gif,.webp,.svg,.mp3,.wav,.mp4,.webm';
+export const supportedUpload=name=>attachmentTypes.split(',').some(ext=>String(name).toLowerCase().endsWith(ext));
+export const isFileDrag=transfer=>Array.from(transfer?.types||[]).includes('Files');
 
 export function readUploads(files){
  return Promise.all(files.map(file=>new Promise((resolve,reject)=>{

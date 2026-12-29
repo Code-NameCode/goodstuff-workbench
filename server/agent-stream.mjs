@@ -42,6 +42,7 @@ export function createAgentStream(output,kind){
  }
  function consume(e){
   if(!e||typeof e!=='object')return false;
+  if(e.type==='subagent'){event('subagent:'+e.id,'subagent',e.label,e.detail,e.status);return true;}
   if(kind==='pi'){
    if(e.type==='message_start'&&e.message?.role==='assistant'){piMessage++;return true;}
    if(e.type==='message_update'){

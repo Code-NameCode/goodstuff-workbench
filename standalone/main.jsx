@@ -1,6 +1,6 @@
-import React,{useEffect,useRef,useState} from 'react';
+import React,{useEffect,useLayoutEffect,useRef,useState} from 'react';
 import {createRoot} from 'react-dom/client';
-import {ArrowLeft,ArrowUp,BookOpen,ChevronDown,Download,FileText,FolderOpen,Lock,Menu,MessageSquare,Palette,PanelLeft,PanelRight,Pin,PinOff,Plus,Settings2,Square,Upload,X} from 'lucide-react';
+import {ArrowLeft,ArrowUp,BookOpen,ChevronDown,ChevronRight,Download,FileText,FolderOpen,Lock,Menu,MessageSquare,Palette,PanelLeft,PanelRight,Pin,PinOff,Plus,Settings2,Square,Upload,X} from 'lucide-react';
 import {marked} from 'marked';
 import DOMPurify from 'dompurify';
 import ProviderConnections from './ProviderConnections.jsx';
@@ -25,6 +25,12 @@ import {createLocalSkills,skillCreateRequest,skillChatPrompt,saveGeneratedSkill,
 import './style.css';
 import './skills.css';
 import LocalFilesPanel from './LocalFilesPanel.jsx';
+import {isFileDrag,readUploads} from '../src/uploads.js';
+import {Bot} from 'lucide-react';
+import CustomAgentsWorkspace from '../src/CustomAgentsWorkspace.jsx';
+import {localCustomAgents} from './custom-agents.js';
+import {MobileAttachMenu,MobileShortcuts} from '../src/MobileComposerControls.jsx';
+import LocalLibrary from './LocalLibrary.jsx';
 
 const chatKey='wb-standalone-chats';
 const projectKey='wb-standalone-projects';
@@ -81,11 +87,14 @@ function App(){
  const [hasVault,setHasVault]=useState(vaultExists),[vault,setVault]=useState(null),[vaultBusy,setVaultBusy]=useState(false);
  const [view,setView]=useState('chat'),[error,setError]=useState(''),[authorizedKey,setAuthorizedKey]=useState(null);
  const [chats,setChats]=useState(readChats),[active,activate]=useState(()=>readChats()[0]?.id||''),[draft,setDraft]=useState('');
+ const [attachments,setAttachments]=useState([]),[readingAttachments,setReadingAttachments]=useState(false),attachmentInput=useRef(null),attachmentScope=useRef(0);
  const [projects,setProjects]=useState(()=>readList(projectKey));
  const [projectId,setProjectId]=useState(()=>localStorage.getItem('wb-standalone-active-project')||'');
  const [projectName,setProjectName]=useState('');
  const [creatingProject,setCreatingProject]=useState(false);
  const [showChats,setShowChats]=useState(false);
+ const [sidebarSections,setSidebarSections]=useState({pinned:false,projects:false});
+ const [expandedProjects,setExpandedProjects]=useState({});
  const [menuOpen,setMenuOpen]=useState(false);
  const [desktopAddress,setDesktopAddress]=useState('');
  const [drawer,setDrawer]=useState('');
@@ -93,6 +102,7 @@ function App(){
  const [files,setFiles]=useState(()=>readList(fileKey));
  const [pending,setPending]=useState(null),[installEvent,setInstallEvent]=useState(null);
  const [partial,setPartial]=useState(null);
+ const [launchRequest,setLaunchRequest]=useState(null);
  const controller=useRef(null),messages=useRef(null),composer=useRef(null);
  const pendingAt=useRef(null);
  const scrollPositions=useRef(new Map());
@@ -103,6 +113,14 @@ function App(){
  const visibleChats=chats.filter(item=>String(item.projectId||'')===projectId);
  const project=projects.find(item=>item.id===projectId);
  const locked=hasVault&&!vault;
+ const customAgents=localCustomAgents(providers,selected);
+ useLayoutEffect(()=>{
+  const el=composer.current;if(!el)return;
+  const resize=()=>{if(!window.matchMedia('(max-width:760px), (hover:none) and (pointer:coarse)').matches){el.style.height='';return;}
+   el.style.height='auto';el.style.height=Math.min(el.scrollHeight,180)+'px';};
+  resize();window.addEventListener('resize',resize);return()=>window.removeEventListener('resize',resize);
+ },[draft,view]);
+ useEffect(()=>{if(launchRequest){setLaunchRequest(null);void send({preventDefault(){}},launchRequest);}},[launchRequest]);
  useEffect(()=>{window.goodstuffDesktopError=message=>setError(message);return()=>{delete window.goodstuffDesktopError;};},[]);
 
  useEffect(()=>{
@@ -145,9 +163,26 @@ function App(){
   catch(error){setError(error.message);return false;}
   finally{setVaultBusy(false);}
  }
- function newChat(){activate('');setDraft('');setError('');setShowChats(false);setDrawer('');}
- function openChat(id){if(id!==active){activate(id);setDraft('');setError('');}setShowChats(false);setDrawer('');}
- function chooseProject(id){setProjectId(id);localStorage.setItem('wb-standalone-active-project',id);activate('');setDraft('');setDrawer('');}
+ function clearAttachments(){attachmentScope.current++;setAttachments([]);setReadingAttachments(false);}
+ function newChat(){activate('');setDraft('');clearAttachments();setError('');setShowChats(false);setDrawer('');}
+ function openChat(id){if(id!==active){activate(id);setDraft('');clearAttachments();setError('');}setShowChats(false);setDrawer('');}
+ function openProjectChat(item){
+  const pid=String(item.projectId||'');setProjectId(pid);localStorage.setItem('wb-standalone-active-project',pid);
+  activate(item.id);setDraft('');setError('');setShowChats(false);setDrawer('');
+ }
+ function sidebarProject(item,group){
+  const key=group+':'+item.id,expanded=!!expandedProjects[key];
+  const sessions=chats.filter(c=>c.projectId===item.id).sort((a,b)=>String(b.updated||b.messages?.at(-1)?.at||'').localeCompare(String(a.updated||a.messages?.at(-1)?.at||'')));
+  return <div key={item.id}>
+   <div className="standalone-project-row">
+    <button type="button" className="button icon" aria-label={(expanded?'Collapse ':'Expand ')+item.name} aria-expanded={expanded} onClick={()=>setExpandedProjects(old=>({...old,[key]:!old[key]}))}>{expanded?<ChevronDown size={15}/>:<ChevronRight size={15}/>}</button>
+    <button type="button" className="button project-choice" aria-current={projectId===item.id?'page':undefined} onClick={()=>chooseProject(item.id)} disabled={!!pending}><FolderOpen size={16}/>{item.name}</button>
+    <button type="button" className="button icon" aria-label={(item.pinned?'Unpin ':'Pin ')+item.name} aria-pressed={!!item.pinned} onClick={()=>pinProject(item.id)}>{item.pinned?<PinOff size={15}/>:<Pin size={15}/>}</button>
+   </div>
+   {expanded&&<nav className="standalone-project-chats" aria-label={item.name+' chats'}>{sessions.map(chat=><button type="button" className="button" key={chat.id} onClick={()=>openProjectChat(chat)} disabled={!!pending}>{item.pinned?<Pin size={13}/>:<MessageSquare size={13}/>} {chat.title}</button>)}{!sessions.length&&<small>No chats yet</small>}</nav>}
+  </div>;
+ }
+ function chooseProject(id){setProjectId(id);localStorage.setItem('wb-standalone-active-project',id);activate('');setDraft('');clearAttachments();setDrawer('');}
  function createProject(event){
   event.preventDefault();const name=projectName.trim();if(!name)return;
   const item={id:crypto.randomUUID(),name};const next=[...projects,item];
@@ -178,15 +213,35 @@ function App(){
   if(!vault)throw Error('Enable or unlock encrypted storage first.');
   await storeConnections([...connections.filter(c=>c.id!=='service-github'),{id:'service-github',kind:'service',token}]);
  }
- async function send(event){
+ async function attachFiles(files){
+  if(pending||readingAttachments||!files.length)return;
+  const scope=attachmentScope.current;
+  const supported=/\.(?:txt|md|markdown|html?|css|js|ts|json|csv|py|svg|png|jpe?g|gif|webp)$/i;
+  if(files.some(f=>!supported.test(f.name))||attachments.length+files.length>12||
+   [...attachments,...files].reduce((n,f)=>n+f.size,0)>500000){setError('Attach up to 12 text or image files totaling 500 KB on this device.');return;}
+  setReadingAttachments(true);
+  try{const added=await Promise.all(files.map(async f=>{
+   const ext=f.name.split('.').at(-1).toLowerCase(),mime=({png:'image/png',jpg:'image/jpeg',jpeg:'image/jpeg',gif:'image/gif',webp:'image/webp'})[ext];
+   if(mime){const [upload]=await readUploads([f]);return {name:f.name,size:f.size,image:{type:'image',mimeType:mime,data:upload.data}};}
+   return {name:f.name,size:f.size,content:await f.text()};
+  }));
+   if(scope===attachmentScope.current){setAttachments(current=>[...current,...added]);setError('');}
+  }catch{if(scope===attachmentScope.current)setError('Could not read the attachment.');}
+  finally{if(scope===attachmentScope.current)setReadingAttachments(false);}
+ }
+ async function send(event,launch=null){
   event.preventDefault();
-  const content=draft.trim();
-  if(!content||!selected?.model||controller.current)return;
+  const content=(launch?.prompt||draft).trim();
+  const custom=launch?.agent||chat?.customAgent;
+  let provider;try{provider=custom?.model?customAgents.connection(custom.model):selected;}catch(e){setError(e.message);return;}
+  if(!content||!provider?.model||controller.current||readingAttachments){if(!provider?.model)setError('Connect a provider and select a model first.');return;}
   const request=new AbortController();
   controller.current=request;
   setError('');setPending(content);setPartial(null);setDraft('');messages.current?.follow();
   pendingAt.current=new Date().toISOString();
-  const history=[...(chat?.messages||[]),{role:'user',content,at:pendingAt.current}];
+  const attached=attachments.filter(f=>!f.image).map(f=>'--- '+f.name+' ---\n'+f.content).join('\n\n');
+  const images=attachments.filter(f=>f.image).map(f=>f.image);
+  const history=[...(chat?.messages||[]),{role:'user',content,at:pendingAt.current,...(attached?{referenceContext:'\n\nAttached files:\n'+attached}: {}),...(images.length?{images}: {})}];
   let latest=null;
   try{
    const signal=AbortSignal.any([request.signal,AbortSignal.timeout(90000)]);
@@ -199,12 +254,12 @@ function App(){
      reply=await saveGeneratedSkill(generated,skillLibrary);
     }
    }else{
-    history[history.length-1].referenceContext=skillReferences(content,skillLibrary)+await browserLinkContext(content,signal);
-    reply=await runPiChat(selected,history.slice(-31),signal,update=>{latest=update;setPartial(update);},{github:github?.token});
+    history[history.length-1].referenceContext=(history[history.length-1].referenceContext||'')+skillReferences(content,skillLibrary)+(custom?.id==='seo'?'':await browserLinkContext(content,signal));
+    reply=await runPiChat(provider,history.slice(-31),signal,update=>{latest=update;setPartial(update);},{github:github?.token,instructions:custom?.instructions,seo:custom?.id==='seo'});
    }
-   const entry={id:chat?.id||crypto.randomUUID(),projectId,title:chat?.title||content.split('\n')[0].slice(0,50),messages:[...history,{role:'assistant',content:reply,at:new Date().toISOString(),...(latest?.events.length?{events:latest.events}:{}),...(latest?.parts.length?{parts:latest.parts}:{})}].slice(-50)};
+   const entry={id:chat?.id||crypto.randomUUID(),projectId,...(custom?{customAgent:custom}:{}),title:chat?.title||content.split('\n')[0].slice(0,50),messages:[...history,{role:'assistant',content:reply,at:new Date().toISOString(),...(latest?.events.length?{events:latest.events}:{}),...(latest?.parts.length?{parts:latest.parts}:{})}].slice(-50)};
    const next=[entry,...chats.filter(item=>item.id!==entry.id)].slice(0,20);
-   setChats(next);activate(entry.id);
+   setChats(next);activate(entry.id);clearAttachments();
    try{localStorage.setItem(chatKey,JSON.stringify(next));}catch{setError('Device storage is full. This reply is available in the current tab.');}
   }catch(error){
    if(!request.signal.aborted)setError(error.name==='TimeoutError'?'The provider request timed out. Try again.':error.message);
@@ -223,17 +278,19 @@ function App(){
    <nav className="desktop-nav" aria-label="Workbench">{view!=='chat'?<button type="button" className="button secondary" onClick={backToChat}><ArrowLeft size={17} aria-hidden="true"/> Back to chat</button>:<>
     <button type="button" className="button" aria-current="page" onClick={backToChat}><MessageSquare size={17}/> Chat</button><button type="button" className="button" disabled={!!pending} onClick={openProviders}><Settings2 size={17}/> Providers</button>
     <button type="button" className="button" disabled={!!pending} onClick={()=>{setError('');setView('connectors');}}>Connectors</button>
+    <button type="button" className="button" disabled={!!pending} onClick={()=>navigate('custom-agents')}><Bot size={17}/> Custom Agents</button>
+    <button type="button" className="button" disabled={!!pending} onClick={()=>navigate('library')}><BookOpen size={17}/> Library</button>
     <button type="button" className="button" disabled={!!pending} onClick={()=>{setError('');setView('skills');}}><BookOpen size={17}/> Skills</button>
     <button type="button" className="button appearance-nav" aria-label="Appearance" disabled={!!pending} onClick={()=>{setError('');setView('appearance');}}><Palette size={17}/> <span>Appearance</span></button>
    </>}</nav>
    <button type="button" className="button secondary mobile-menu-toggle" aria-label={menuOpen?'Close menu':'Open menu'} aria-expanded={menuOpen} aria-controls="mobile-workbench-menu" onClick={()=>setMenuOpen(open=>!open)}>{menuOpen?<X size={20}/>:<Menu size={20}/>} <span>Menu</span></button>
    {menuOpen&&<><button className="menu-backdrop" type="button" aria-label="Close menu" onClick={()=>setMenuOpen(false)}/>
     <nav id="mobile-workbench-menu" className="mobile-menu" aria-label="Workbench menu">
-     {[[ 'chat','Chat',MessageSquare],['projects','Projects',FolderOpen],...(window.GoodstuffDevice?[['desktop','Connect desktop',PanelRight]]:[]),['providers','Providers',Settings2],['connectors','Connectors',Settings2],['skills','Skills',BookOpen],['appearance','Appearance',Palette]].map(([id,label,Icon])=><button type="button" key={id} className="button" aria-current={view===id?'page':undefined} disabled={!!pending&&id!=='chat'} onClick={()=>id==='projects'?(setMenuOpen(false),setView('chat'),setDrawer('chats')):navigate(id)}><Icon size={19} aria-hidden="true"/>{label}</button>)}
+     {[[ 'chat','Chat',MessageSquare],['projects','Projects',FolderOpen],...(window.GoodstuffDevice?[['desktop','Connect desktop',PanelRight]]:[]),['providers','Providers',Settings2],['connectors','Connectors',Settings2],['custom-agents','Custom Agents',Bot],['library','Library',BookOpen],['skills','Skills',BookOpen],['appearance','Appearance',Palette]].map(([id,label,Icon])=><button type="button" key={id} className="button" aria-current={view===id?'page':undefined} disabled={!!pending&&id!=='chat'} onClick={()=>id==='projects'?(setMenuOpen(false),setView('chat'),setDrawer('chats')):navigate(id)}><Icon size={19} aria-hidden="true"/>{label}</button>)}
     </nav></>}
    {installEvent&&<button type="button" className="button secondary install" onClick={async()=>{await installEvent.prompt();setInstallEvent(null);}}><Download size={16}/> Install</button>}
   </header>
-  {view==='desktop'?<main className="settings-page"><section className="direct-settings"><h1>Connect to desktop</h1><p>Connect both devices to the same Tailscale network. On the laptop, choose Pair a phone and scan its QR code once.</p><PairScanner onFound={value=>window.GoodstuffDevice?.connect(value)}/><p>After pairing, this app opens the full desktop workspace automatically. Android Back returns to local chats.</p><form className="connection-form" onSubmit={event=>{event.preventDefault();setError('');window.GoodstuffDevice?.connect(desktopAddress.trim());}}><label>Pairing link (manual fallback)<input type="url" required placeholder="https://computer.tailnet.ts.net:8443/#pair=…" value={desktopAddress} onChange={event=>setDesktopAddress(event.target.value)}/></label><button type="submit" className="button secondary">Pair with link</button></form>{error&&<p role="alert" className="error">{error}</p>}</section></main>:view==='skills'?<main className="settings-page">
+  {view==='library'?<main className="settings-page"><LocalLibrary onUse={content=>{backToChat();setDraft(content);requestAnimationFrame(()=>composer.current?.focus());}}/></main>:view==='custom-agents'?<main className="settings-page">{error&&<p role="alert" className="error">{error}</p>}<CustomAgentsWorkspace api={customAgents.api} projects={projects} projectId={projectId} fail={e=>setError(e.message)} onRun={async(id,prompt,scope)=>{const agent=customAgents.get(id);if(!agent)throw Error('Agent not found');chooseProject(scope);newChat();backToChat();setLaunchRequest({agent,prompt});}}/></main>:view==='desktop'?<main className="settings-page"><section className="direct-settings"><h1>Connect to desktop</h1><p>Connect both devices to the same Tailscale network. On the laptop, choose Pair a phone and scan its QR code once.</p><PairScanner onFound={value=>window.GoodstuffDevice?.connect(value)}/><p>After pairing, this app opens the full desktop workspace automatically. Android Back returns to local chats.</p><form className="connection-form" onSubmit={event=>{event.preventDefault();setError('');window.GoodstuffDevice?.connect(desktopAddress.trim());}}><label>Pairing link (manual fallback)<input type="url" required placeholder="https://computer.tailnet.ts.net:8443/#pair=…" value={desktopAddress} onChange={event=>setDesktopAddress(event.target.value)}/></label><button type="submit" className="button secondary">Pair with link</button></form>{error&&<p role="alert" className="error">{error}</p>}</section></main>:view==='skills'?<main className="settings-page">
    {error&&<p role="alert" className="error">{error}</p>}
    <SkillsSettings api={skillLibrary.api} fail={e=>setError(e.message)} onUse={()=>{setView('chat');setDraft('/skill ');requestAnimationFrame(()=>composer.current?.focus());}}/>
   </main>:view==='appearance'?<main className="settings-page">
@@ -254,10 +311,13 @@ function App(){
   </main>:<main className={'workspace'+(drawer==='workspace'?' panel-open':'')}>
    {drawer&&<button type="button" className="drawer-backdrop" aria-label="Close panel" onClick={()=>setDrawer('')}/>}
    <aside className={'history'+(drawer==='chats'?' drawer-open':'')} aria-label="Chat sidebar"><div className="drawer-heading"><b>Workspace</b><button type="button" className="button icon" aria-label="Close chat sidebar" onClick={()=>setDrawer('')}><X size={19}/></button></div>
-    <div className="sidebar-projects"><div className="sidebar-heading"><b>Projects</b><button type="button" className="button icon" aria-label="Create project" onClick={()=>setCreatingProject(value=>!value)}><Plus size={18}/></button></div>
+    <div className="sidebar-projects"><button type="button" className="button secondary" disabled={!!pending} onClick={()=>{setDrawer('');navigate('custom-agents');}}><Bot size={16}/> Custom Agents</button>
+     {projects.some(p=>p.pinned)&&<><button type="button" className="sidebar-section-toggle" aria-expanded={sidebarSections.pinned} onClick={()=>setSidebarSections(s=>({...s,pinned:!s.pinned}))}>{sidebarSections.pinned?<ChevronDown size={14}/>:<ChevronRight size={14}/>} Pinned</button>
+      {sidebarSections.pinned&&projects.filter(p=>p.pinned).map(p=>sidebarProject(p,'pinned'))}</>}
+     <div className="sidebar-heading"><button type="button" className="sidebar-section-toggle" aria-expanded={sidebarSections.projects} onClick={()=>setSidebarSections(s=>({...s,projects:!s.projects}))}>{sidebarSections.projects?<ChevronDown size={14}/>:<ChevronRight size={14}/>} Projects</button><button type="button" className="button icon" aria-label="Create project" onClick={()=>{setCreatingProject(value=>!value);setSidebarSections(s=>({...s,projects:true}));}}><Plus size={18}/></button></div>
      {creatingProject&&<form className="project-create" onSubmit={createProject}><input aria-label="Project name" autoFocus maxLength={80} placeholder="Project name" value={projectName} onChange={event=>setProjectName(event.target.value)}/><button type="submit" className="button primary" disabled={!projectName.trim()}>Create</button></form>}
      <button type="button" className="button project-choice" aria-current={!projectId?'page':undefined} onClick={()=>chooseProject('')} disabled={!!pending}>All chats</button>
-     {[...projects].sort((a,b)=>Number(!!b.pinned)-Number(!!a.pinned)).map(item=><div className="standalone-project-row" key={item.id}><button type="button" className="button project-choice" aria-current={projectId===item.id?'page':undefined} onClick={()=>chooseProject(item.id)} disabled={!!pending}><FolderOpen size={16}/>{item.name}</button><button type="button" className="button icon" aria-label={(item.pinned?'Unpin ':'Pin ')+item.name} aria-pressed={!!item.pinned} onClick={()=>pinProject(item.id)}>{item.pinned?<PinOff size={15}/>:<Pin size={15}/>}</button></div>)}
+     {sidebarSections.projects&&projects.map(item=>sidebarProject(item,'projects'))}
     </div><button type="button" className="button secondary" onClick={newChat} disabled={!!pending}><Plus size={16}/> New chat{project?' in '+project.name:''}</button>
     {visibleChats.length>0&&<><button type="button" className="button secondary history-toggle" aria-expanded={showChats} aria-controls="standalone-recent-chats" onClick={()=>setShowChats(value=>!value)}><ChevronDown size={16} aria-hidden="true"/> Recent chats</button>
      <nav id="standalone-recent-chats" aria-label="Recent chats" data-expanded={showChats}>{visibleChats.map(item=><button type="button" className="button" key={item.id} title={item.title} aria-current={item.id===active?'page':undefined} onClick={()=>openChat(item.id)} disabled={!!pending}>{item.title}</button>)}</nav>
@@ -278,13 +338,18 @@ function App(){
     <div className="compose-area">
      {!chat&&selected&&!pending&&<div className="suggestions" aria-label="Quick suggestions">{suggestions.map(([label,prompt])=><button type="button" className="button secondary" key={label} onClick={()=>{setDraft(current=>current?current+'\n\n'+prompt:prompt);composer.current?.focus();}}>{label}</button>)}</div>}
      {error&&<p role="alert" className="error">{error}</p>}
-     <form className="composer" onSubmit={send}>
+     <form className="composer" onSubmit={send} onDragOver={e=>{if(isFileDrag(e.dataTransfer))e.preventDefault();}}
+      onDrop={e=>{if(isFileDrag(e.dataTransfer)){e.preventDefault();void attachFiles(Array.from(e.dataTransfer.files));}}}>
+      {!!attachments.length&&<div className="attachment-list">{attachments.map((f,i)=><button type="button" key={i} onClick={()=>setAttachments(a=>a.filter((_,j)=>i!==j))}>{f.name} ×</button>)}</div>}
       <textarea ref={composer} rows={3} maxLength={32000} aria-label="Message" placeholder="Ask a question or describe a task…" value={draft} onChange={event=>setDraft(event.target.value)} disabled={!!pending}
        onKeyDown={event=>{if(event.key==='Enter'&&(event.ctrlKey||event.metaKey)&&!event.nativeEvent.isComposing){event.preventDefault();event.currentTarget.form.requestSubmit();}}}/>
       <div className="composer-bar">
+       <input hidden ref={attachmentInput} type="file" multiple accept=".txt,.md,.markdown,.html,.htm,.css,.js,.ts,.json,.csv,.py,.svg,.png,.jpg,.jpeg,.gif,.webp" onChange={e=>{void attachFiles(Array.from(e.target.files||[]));e.target.value='';}}/>
+       <span className="mobile-desktop-attach"><button type="button" className="button secondary" disabled={!!pending} onClick={()=>attachmentInput.current?.click()}><Upload size={16}/> Attach</button></span>
+       <MobileAttachMenu photoLimit={400000} onError={e=>setError(e.message)} accept=".txt,.md,.markdown,.html,.htm,.css,.js,.ts,.json,.csv,.py,.svg,.png,.jpg,.jpeg,.gif,.webp" disabled={!!pending} onFiles={files=>void attachFiles(files)} onProject={()=>{backToChat();setDrawer('chats');}} onConnections={()=>navigate('connectors')}/>
        {selected?<ModelPicker providers={providers} selected={selected} disabled={!!pending} onChoose={chooseModel}/>:<button className="button secondary" type="button" onClick={openProviders}>{locked&&chat?'Unlock connections':'Providers'}</button>}
        {selected&&!selected.model&&<button type="button" className="button secondary" onClick={openProviders}>Choose a model</button>}
-       {pending?<button type="button" className="button primary icon" aria-label="Stop request" onClick={()=>controller.current?.abort()}><Square size={17}/></button>:<button type="submit" className="button primary icon" aria-label="Send message" disabled={!selected?.model||!draft.trim()}><ArrowUp size={19}/></button>}
+       {pending?<button type="button" className="button primary icon" aria-label="Stop request" onClick={()=>controller.current?.abort()}><Square size={17}/></button>:<button type="submit" className="button primary icon" aria-label="Send message" disabled={!selected?.model||!draft.trim()||readingAttachments}><ArrowUp size={19}/></button>}
       </div>
      </form>
      <a className="credit" href="https://goodstuffdesigns.co.za/" {...(navigator.userAgent.includes('GoodstuffAndroid')?{}:{target:'_blank',rel:'noopener noreferrer'})}>Powered By Goodstuff Designs</a>
@@ -295,6 +360,7 @@ function App(){
     {panelTab==='files'?<LocalFilesPanel key={projectId} files={files} setFiles={setFiles} projectId={projectId} storageKey={fileKey} onAddToMessage={content=>{setDraft(current=>current+'\n\n'+content.slice(0,12000));setDrawer('');composer.current?.focus();}}/>:<div className="panel-content">{chat?.messages.filter(message=>message.role==='assistant').length?chat.messages.filter(message=>message.role==='assistant').map((message,index)=><details className="response-item" key={index}><summary>Response {index+1}</summary><Reply content={message.content||''}/></details>):<p className="muted">Responses from this chat appear here.</p>}</div>}
    </aside>
   </main>}
+  <MobileShortcuts active={view==='chat'?(drawer==='chats'?'Projects':'Chat'):view==='custom-agents'?'Custom Agents':view==='library'?'Library':''} onNavigate={label=>{if(pending)return;if(label==='Chat'){setDrawer('');backToChat();}else if(label==='Projects'){backToChat();setDrawer('chats');}else navigate(label==='Library'?'library':'custom-agents');}}/>
  </div>;
 }
 

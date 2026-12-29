@@ -1,0 +1,27 @@
+.research-panel{width:100%;height:100%;overflow:auto;padding:18px;box-sizing:border-box;font-size:13px}
+.research-panel label{display:flex;flex-direction:column;gap:7px}
+.research-panel input,.research-panel select,.research-panel textarea{width:100%;box-sizing:border-box;background:#141414;color:#eee;border:1px solid #333;border-radius:8px;padding:9px;font:inherit}
+.research-panel textarea{resize:vertical}
+.research-settings,.research-editor{display:flex;flex-direction:column;gap:14px;margin-top:18px}
+.research-settings form,.research-section{display:flex;flex-direction:column;gap:10px}
+.research-section{border-bottom:1px solid #303030;padding:12px 0}
+.research-actions{display:flex;gap:8px;flex-wrap:wrap;margin:14px 0}
+.research-result{overflow-wrap:anywhere}
+.research-result details{border-top:1px solid #303030;padding:12px 0}
+.research-result blockquote{margin:12px 0;padding-left:12px;border-left:2px solid #3f6557}
+.research-result a{color:#7dd3fc}
+.research-report{border:1px solid #303030;border-radius:10px;padding:14px;margin:15px 0}
+.research-panel summary{cursor:pointer}
+.research-panel .council-error{color:#e5b7a7}
+.research-workspace{max-width:1000px;margin:0 auto}
+.research-workspace .research-panel{height:auto;overflow:visible;padding:18px 0}
+.research-background{border:1px solid #303030;border-radius:10px;padding:14px;margin:16px 0}
+.research-background h3{margin:0 0 8px}
+.research-background label,.research-scope,.research-agent-settings label{display:flex;flex-direction:column;gap:7px;margin-top:12px}
+.research-workspace select{background:#141414;color:#eee;border:1px solid #333;border-radius:8px;padding:9px;font:inherit}
+.research-active-run{display:flex;align-items:center;gap:10px;width:100%;text-align:left;margin:6px 0}
+.research-active-run span:nth-child(2){flex:1;overflow-wrap:anywhere}
+.research-agent-settings{border:1px solid #303030;border-radius:8px;padding:12px}
+.research-banner{display:block;width:100%;height:auto;border-radius:10px;margin-bottom:16px}
+.research-report table{border-collapse:collapse;display:block;max-width:100%;overflow-x:auto}
+.research-report th,.research-report td{border:1px solid #383838;padding:7px 10px;text-align:left;vertical-align:top}

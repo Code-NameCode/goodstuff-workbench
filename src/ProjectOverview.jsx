@@ -2,6 +2,7 @@ import React,{useEffect,useId,useState,useRef} from 'react';
 import {ArrowLeft,BookOpen,FileText,FolderClosed,FolderOpen,GitBranch,GitCommitHorizontal,MessageSquare,Pencil,Plus,RefreshCw,Trash2,Upload} from 'lucide-react';
 import MarkdownPreview from './MarkdownPreview.jsx';
 import GitHubCredentials from './GitHubCredentials.jsx';
+import ProjectMemory from './ProjectMemory.jsx';
 import {attachmentTypes,readUploads} from './uploads.js';
 import './project-overview.css';
 
@@ -101,6 +102,7 @@ export default function ProjectOverview({project,sessions,api,onBack,onNewSessio
   </div>
   {loading&&!overview&&<p role="status" className="sub">Loading project overview…</p>}
   {overview&&<>
+   <ProjectMemory key={project.id} projectId={project.id} memory={overview.memory} api={api} onChange={memory=>setOverview(current=>({...current,memory}))}/>
    <div className="overview-columns">
     <Section title="Recent sessions" icon={MessageSquare}>
      {currentSessions.length?<ul className="overview-list">{currentSessions.slice(0,6).map(session=><li key={session.id}>

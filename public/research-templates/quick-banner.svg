@@ -1,0 +1,122 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 200" width="900" height="200" role="img" aria-label="Goodstuff Work: Quick Banner">
+  <defs>
+    <!-- Banner Clip Path -->
+    <clipPath id="bn">
+      <rect width="900" height="200" rx="12"/>
+    </clipPath>
+    <!-- Royal Blue Background Gradient -->
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#1e46e5"/>
+      <stop offset="1" stop-color="#0b1f8a"/>
+    </linearGradient>
+    <!-- Radial Golden Ambient Glow -->
+    <radialGradient id="amb" cx="0.12" cy="0.5" r="0.35">
+      <stop offset="0" stop-color="#facc15" stop-opacity="0.22"/>
+      <stop offset="1" stop-color="#facc15" stop-opacity="0"/>
+    </radialGradient>
+    <!-- Golden Shimmer Highlight Gradient -->
+    <linearGradient id="sh">
+      <stop offset="0" stop-color="#fde047" stop-opacity="0"/>
+      <stop offset=".5" stop-color="#fef9c3"/>
+      <stop offset="1" stop-color="#fde047" stop-opacity="0"/>
+    </linearGradient>
+    <!-- Minimalist Dot Matrix -->
+    <pattern id="dots" width="22" height="22" patternUnits="userSpaceOnUse">
+      <circle cx="2" cy="2" r="1.4" fill="#93c5fd" fill-opacity="0.25"/>
+    </pattern>
+    <linearGradient id="dotFade" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#000" stop-opacity="0"/>
+      <stop offset="1" stop-color="#000" stop-opacity="1"/>
+    </linearGradient>
+    <mask id="dotMask">
+      <rect x="420" y="0" width="480" height="200" fill="url(#dotFade)"/>
+    </mask>
+  </defs>
+  <style>
+    .spin-slow{transform-origin:780px 100px;animation:spin 28s linear infinite}
+    .spin-rev{transform-origin:780px 100px;animation:spin 40s linear infinite reverse}
+    @keyframes spin{to{transform:rotate(360deg)}}
+    .wave-run{stroke-dasharray:120 800;animation:waveRun 4.5s linear infinite}
+    @keyframes waveRun{from{stroke-dashoffset:120}to{stroke-dashoffset:-800}}
+    .node{animation:nodePulse 2.8s ease-in-out infinite}
+    @keyframes nodePulse{0%,100%{opacity:0.35;r:3}50%{opacity:1;r:4.5}}
+    .ul{animation:ul 3s ease-in-out infinite}
+    @keyframes ul{from{transform:translateX(-90px)}to{transform:translateX(290px)}}
+    .run{stroke-dasharray:90 1600;animation:run 5s linear infinite}
+    @keyframes run{from{stroke-dashoffset:90}to{stroke-dashoffset:-1600}}
+    @media (prefers-reduced-motion:reduce){.spin-slow,.spin-rev,.wave-run,.node,.ul,.run{animation:none}}
+  </style>
+  <g clip-path="url(#bn)">
+    <!-- Base Royal Blue Canvas -->
+    <rect width="900" height="200" fill="url(#bg)"/>
+    <!-- Ambient Golden Glow Behind Logo -->
+    <rect width="900" height="200" fill="url(#amb)"/>
+    <!-- Fading Dot Matrix on Right -->
+    <rect x="420" y="0" width="480" height="200" fill="url(#dots)" mask="url(#dotMask)"/>
+
+    <!-- Architectural Orbital Rings on Right -->
+    <g fill="none" stroke-linecap="round">
+      <circle cx="780" cy="100" r="145" stroke="#60a5fa" stroke-opacity="0.2" stroke-width="1"/>
+      <circle class="spin-slow" cx="780" cy="100" r="118" stroke="#facc15" stroke-opacity="0.45" stroke-width="1.5" stroke-dasharray="18 14 4 14"/>
+      <circle class="spin-rev" cx="780" cy="100" r="88" stroke="#93c5fd" stroke-opacity="0.35" stroke-width="1.2" stroke-dasharray="40 22"/>
+      <circle cx="780" cy="100" r="56" stroke="#fde047" stroke-opacity="0.3" stroke-width="1"/>
+      <circle cx="780" cy="100" r="6" fill="#facc15" opacity="0.9"/>
+      <circle cx="780" cy="100" r="16" stroke="#fde047" stroke-opacity="0.35" stroke-width="1"/>
+    </g>
+
+    <!-- Horizon Signal Wave -->
+    <g fill="none">
+      <path d="M460 152 Q540 152 600 100 T780 100 T910 56" stroke="#93c5fd" stroke-opacity="0.28" stroke-width="1.5"/>
+      <path class="wave-run" d="M460 152 Q540 152 600 100 T780 100 T910 56" stroke="#fde047" stroke-width="2.5" stroke-linecap="round"/>
+      <circle class="node" cx="600" cy="100" r="3" fill="#fde047"/>
+      <circle class="node" style="animation-delay:-1.2s" cx="780" cy="100" r="3.5" fill="#fef08a"/>
+    </g>
+
+    <!-- Hairline Border Framing -->
+    <rect x="0.5" y="0.5" width="899" height="199" rx="11.5" fill="none" stroke="#93c5fd" stroke-opacity="0.25"/>
+  </g>
+  <!-- Logo SVG with Golden Glow -->
+  <svg x="30" y="30" width="140" height="140" viewBox="0 4 84 84">
+    <style>
+      .c{stop-color:#fff}
+      .glow{fill:none;stroke:#facc15;animation:pulse 3s ease-in-out infinite}
+      .wide{animation-name:breathe}
+      @keyframes pulse{0%,100%{opacity:.5}50%{opacity:1}}
+      @keyframes breathe{0%,100%{opacity:.2}50%{opacity:.9}}
+      @media (prefers-reduced-motion:reduce){.glow{animation:none;opacity:.7}}
+    </style>
+    <defs>
+      <linearGradient id="f" gradientUnits="userSpaceOnUse" x1="0" y1="12" x2="0" y2="80">
+        <stop offset="0" class="c" stop-opacity=".08"/>
+        <stop offset="1" class="c" stop-opacity=".01"/>
+      </linearGradient>
+      <filter id="soft" filterUnits="userSpaceOnUse" x="0" y="4" width="84" height="84" color-interpolation-filters="sRGB">
+        <feGaussianBlur stdDeviation=".7"/>
+      </filter>
+      <filter id="halo" filterUnits="userSpaceOnUse" x="0" y="4" width="84" height="84" color-interpolation-filters="sRGB">
+        <feGaussianBlur stdDeviation="2"/>
+      </filter>
+      <g id="shape">
+        <path d="M42 12C22 12 8 26 8 46s14 34 34 34c16 0 28-10 32-24H58c-3 8-9 12-16 12-12 0-20-8-20-22s8-22 20-22c8 0 14 4 16 12h16c-4-14-16-24-32-24Z"/>
+        <rect x="48" y="40" width="28" height="12" rx="3"/>
+      </g>
+    </defs>
+    <use href="#shape" class="glow wide" stroke-width="2.4" filter="url(#halo)"/>
+    <use href="#shape" class="glow" stroke-width="1" filter="url(#soft)"/>
+    <use href="#shape" fill="url(#f)" stroke="#facc15" stroke-width=".4"/>
+  </svg>
+  <!-- Subtitle: Goodstuff Work -->
+  <text x="202" y="75" fill="#bfdbfe" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="18" font-weight="600" letter-spacing="0.3">Goodstuff Work</text>
+  <!-- Title: Quick Research -->
+  <text x="200" y="134" fill="#ffffff" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="44" font-weight="700" letter-spacing="-0.5">Quick Research</text>
+  <!-- Animated Golden Underline Accent -->
+  <clipPath id="uc">
+    <rect x="200" y="158" width="120" height="6"/>
+  </clipPath>
+  <rect x="200" y="158" width="120" height="6" fill="#facc15"/>
+  <g clip-path="url(#uc)">
+    <rect class="ul" x="200" y="158" width="90" height="6" fill="url(#sh)"/>
+  </g>
+  <path d="M320 161H490M333 156v10M346 156v10M359 156v10" stroke="#93c5fd" fill="none"/>
+  <path class="run" d="M320 161H490" stroke="#fde047" stroke-width="2" fill="none"/>
+</svg>

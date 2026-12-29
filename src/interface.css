@@ -277,3 +277,14 @@
  .streaming-text.is-streaming .message-markdown>div:last-child p:last-child::after,
  .streaming-text.is-streaming .reply>p:last-child::after{animation:none}
 }
+/* Keep the section groups distinct while retaining a compact composer. */
+.sidebar #sidebar-pinned + .section-label,
+.sidebar #sidebar-projects + .section-label{margin-top:12px}
+.composer-project-row{padding:0 3px 4px}
+.project-picker-trigger{gap:5px;max-width:min(220px,100%);min-height:24px;padding:2px 6px 2px 3px;border-radius:6px;font-size:calc(11px * var(--font-scale, 1))}
+.project-picker-icon{width:17px;height:17px;border-radius:4px;overflow:hidden}
+.project-picker-icon :is(svg,img){width:13px;height:13px}
+.project-picker-chevron{width:11px;height:11px}
+@media(pointer:coarse){.project-picker-trigger{min-height:32px}}
+
+.side-footer .tools-trigger[aria-current="page"]{background:var(--selected);color:var(--text)}

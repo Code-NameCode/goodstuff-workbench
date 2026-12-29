@@ -226,6 +226,10 @@ pre{font:12px/1.6 Consolas,monospace;white-space:pre-wrap;overflow-wrap:anywhere
 .github-item{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:8px 0;border-top:1px solid var(--line)}
 .github-item small{color:var(--muted)}
 .rendered-file{display:block;flex:1;width:100%;min-height:0;border:0;background:#fff}
+.artifact-runtime{display:flex;flex-direction:column;flex:1;min-height:0;height:100%;width:100%}
+.artifact-runtime>details{padding:6px 10px;flex:none}
+.svg-preview{display:flex;flex-direction:column;align-items:flex-start;gap:10px;min-height:0;width:100%}
+.svg-preview img{max-width:100%;max-height:70vh;object-fit:contain}.svg-preview pre{max-width:100%;overflow:auto}
 .spreadsheet-preview{display:flex;flex:1;flex-direction:column;min-height:0}
 .sheet-scroll{overflow:auto}
 .sheet-scroll table{border-collapse:collapse;font-size:calc(12px * var(--font-scale, 1));white-space:nowrap}

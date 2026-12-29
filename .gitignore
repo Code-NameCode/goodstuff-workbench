@@ -7,3 +7,8 @@ release/
 android/.gradle/
 android/local.properties
 android/**/build/
+.speech-cache/
+.speech-test.wav
+.build-cache/
+.codex-attachments/
+.electron-launch-check/

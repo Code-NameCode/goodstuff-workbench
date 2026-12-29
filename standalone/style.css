@@ -158,6 +158,12 @@ body{overflow:hidden}
 .standalone-project-row{display:flex;align-items:center;min-width:0}
 .standalone-project-row .project-choice{flex:1;min-width:0}
 .standalone-project-row [aria-pressed=true]{color:var(--accent)}
+.sidebar-section-toggle{display:flex;align-items:center;gap:5px;min-width:0;padding:6px;border:0;background:transparent;color:var(--muted);font:inherit;cursor:pointer;text-align:left}
+.standalone-project-row .button.icon{width:28px;height:30px;min-height:0}
+.standalone-project-chats{padding-left:20px}
+.standalone-project-chats .button{display:flex;align-items:center;gap:6px}
+#standalone-recent-chats[data-expanded=false]{display:none}
+.history .history-toggle{display:inline-flex}
 .project-create{display:grid;gap:5px}
 .project-create .button{justify-self:start}
 .pair-scanner{display:grid;gap:10px;justify-items:start}
@@ -203,3 +209,4 @@ body{overflow:hidden}
 .local-file-form{display:flex;flex-wrap:wrap;gap:6px}
 .local-file-form input,.local-files textarea{width:100%;min-width:0}
 .local-files textarea{min-height:160px;resize:vertical;font-family:monospace}
+.history .button.history-toggle{display:inline-flex}
