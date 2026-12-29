@@ -1,5 +1,8 @@
+import ComposerAddMenu from './ComposerAddMenu.jsx';
 import React,{useState,useEffect,useRef,useCallback,useMemo,lazy,Suspense} from 'react';
 import {createRoot} from 'react-dom/client';
+import {useMobileSurface} from './mobileViewport.js';
+import {reconcileSessions} from './session-state.js';
 import {House,Folder,BookOpen,Layers,Workflow,Plug,LayoutDashboard,FolderClosed,Cpu,Cable, Settings,Plus,PanelLeftClose,PanelLeftOpen,PanelRightClose,PanelRightOpen,Maximize2,Minimize2,Globe,TerminalSquare,FileCode,FileText,ChevronDown,ChevronRight,Search,MessageSquare,Clock,Activity,Square,ArrowUp,Paperclip,MoreHorizontal,GitBranch,FileDiff, X,RefreshCw,ExternalLink,Check,Play,Pause,Trash2,Monitor,PanelTop,FolderOpen,Command,ArrowLeft,ArrowRight,CalendarClock,Shield,Download,Code2,ListChecks,SlidersHorizontal,Inbox,Pin,PinOff,AtSign,Mail,FileBox,PanelLeft,PanelRight,Command as CommandIcon} from 'lucide-react';
 import './style.css';
 import './composer.css';
@@ -56,6 +59,10 @@ import MobilePairing from './MobilePairing.jsx';
 import CouncilPanel from './CouncilPanel.jsx';
 import DeepResearchWorkspace,{useResearchRuns} from './DeepResearchWorkspace.jsx';
 import LibraryWorkspace from './LibraryWorkspace.jsx';
+import {useSoloDev} from './useSoloDev.js';
+import SoloDevSettings from './SoloDevSettings.jsx';
+import SoloDevWorkspace from './SoloDevWorkspace.jsx';
+import ProfileBackupSettings from './ProfileBackupSettings.jsx';
 import CustomAgentsWorkspace from './CustomAgentsWorkspace.jsx';
 import {MobileAttachMenu,MobileShortcuts} from './MobileComposerControls.jsx';
 import {FileSearch} from 'lucide-react';
@@ -106,6 +113,7 @@ function browserHomeUrl(raw){
  return '';
 }
 function App(){
+ useMobileSurface();
  useEffect(finishStartup,[]);
  const themeSettings=useThemes();
  const [state,setState]=useState({projects:[],sessions:[],agents:[],schedules:[]});
@@ -187,6 +195,7 @@ function App(){
    ?['Help me understand this GitHub '+(item.kind==='pr'?'pull request':'issue')+' and propose next steps.', repository+' #'+item.number+' · '+item.title, item.url, item.body].join('\n\n')
    :'Help me with the GitHub repository '+repository+'. ');
  }
+ const [selectedLibrary,setSelectedLibrary]=useState([]),[connectedContext,setConnectedContext]=useState([]);
  const [selectedSkills,setSelectedSkills]=useState([]);
  const [modelPreferences,setModelPreferences]=useState(()=>getStored('wb-model-preferences',{}));
 
@@ -211,6 +220,22 @@ function App(){
  const inChat=page==='New session'||page==='Session';
  const sidebarShown=phone?mobileNav:left;
  const dockShown=page!=='Settings'&&right;
+ useEffect(()=>{
+  if(!navigator.userAgent.includes('GoodstuffAndroid'))return;
+  window.goodstuffBack=()=>{
+   if(refMenu){setRefMenu(null);return true;}
+   if(fullscreenArtifact){setFullscreenArtifact(null);return true;}
+   if(previewFile){setPreviewFile(null);return true;}
+   if(modal){setModal('');return true;}
+   if(menu||toolsOpen){setMenu(false);setToolsOpen(false);return true;}
+   if(mobileDock){setMobileDock(false);return true;}
+   if(mobileNav){setMobileNav(false);return true;}
+   if(page==='Session'){go('New session');return true;}
+   if(page!=='New session'){backToChat();return true;}
+   return false;
+  };
+  return()=>{delete window.goodstuffBack;};
+ });
  const chosenProjectId=page==='Session'?session?.projectId:projectId;
  const project=state.projects.find(item=>item.id===chosenProjectId)
   ??(page!=='Session'&&chosenProjectId==null?ordinaryProjects[0]:undefined);
@@ -221,7 +246,10 @@ function App(){
  const branchLabel=branch.projectId===project?.id?(branch.name||'No Git'):'…';
  const pendingCount=inboxCounts(state.inbox||[]).review;
  const fail=e=>{setError(e.message||String(e));setTimeout(()=>setError(''),6000);};
- const refresh=useCallback(()=>api('state').then(s=>{setState(s);setLocked(false);}).catch(e=>{if(e.message==='Access denied')setLocked(true);else setError(e.message);}),[]);
+ const navigationRevision=useRef(0);
+ const stateRevision=useRef(0);
+ const pendingSessions=useRef(new Map());
+ const refresh=useCallback(()=>{const revision=stateRevision.current;return api('state').then(s=>{if(revision!==stateRevision.current)return;setState({...s,sessions:reconcileSessions(s.sessions,pendingSessions.current)});setLocked(false);}).catch(e=>{if(e.message==='Access denied')setLocked(true);else setError(e.message);});},[]);
  useEffect(()=>{
   const code=new URLSearchParams(location.hash.slice(1)).get('pair');
   if(!code)return;
@@ -232,14 +260,16 @@ function App(){
  },[refresh]);
  const send=useCallback(m=>{if(socket.current?.readyState===1)socket.current.send(JSON.stringify(m));},[]);
  const subscribe=useCallback(fn=>{listeners.current.add(fn);return()=>listeners.current.delete(fn);},[]);
- const researchRuns=useResearchRuns(api,subscribe);
+ const solo=useSoloDev(api,subscribe);
+  useEffect(()=>{if(!solo.status.enabled){if(settingsSection==='Solo Dev Management')setSettingsSection('Profile');if(page==='Solo Dev')backToChat();}},[solo.status.enabled,page,settingsSection]);
+  const researchRuns=useResearchRuns(api,subscribe);
  const researchRunning=researchRuns.filter(r=>r.status==='running').length;
  const [researchTarget,setResearchTarget]=useState(null);
  useEffect(()=>{
   refresh();let stopped=false,timer;
   function open(){if(stopped)return;const ws=new WebSocket((location.protocol==='https:'?'wss:':'ws:')+'//'+location.host+'/ws');socket.current=ws;
-   ws.onopen=()=>{setConnected(true);refresh();};
-   ws.onmessage=e=>{const m=JSON.parse(e.data);if(m.type==='files.changed')window.dispatchEvent(new CustomEvent('workbench-files-changed',{detail:m.payload}));if(m.type==='browser.agent'){const t=m.payload;setTabs(old=>old.some(x=>x.id===t.id)?old.map(x=>x.id===t.id?{...x,...t}:x):[...old,t]);if(currentScope.current.sessionId===t.sessionId){setActive(t.id);setRight(true);setMobileDock(window.innerWidth<=900);}}if(m.type==='self.applied'){if(!import.meta.env.DEV){sessionStorage.setItem('wb-reload-page','Self edit');location.reload();}return;}if(m.type==='state')setState(old=>({...old,...m.payload}));if(m.type==='agent.output'){const {sessionId,messageIndex,message}=m.payload;setState(old=>({...old,sessions:old.sessions.map(s=>s.id!==sessionId?s:{...s,messages:s.messages.map((item,index)=>index===messageIndex?message:item)})}));}if(m.type==='connections')setState(old=>({...old,connections:m.payload}));if(m.type==='activity'||m.type==='runLog')setActivity(a=>({...a,[m.payload.sessionId]:[...(a[m.payload.sessionId]||[]),m.payload].slice(-100)}));for(const fn of listeners.current)fn(m);};
+   ws.onopen=()=>{setConnected(true);refresh();for(const fn of listeners.current)fn({type:'socket.open'});};
+   ws.onmessage=e=>{const m=JSON.parse(e.data);if(m.type==='files.changed')window.dispatchEvent(new CustomEvent('workbench-files-changed',{detail:m.payload}));if(m.type==='browser.agent'){const t=m.payload;setTabs(old=>old.some(x=>x.id===t.id)?old.map(x=>x.id===t.id?{...x,...t}:x):[...old,t]);if(currentScope.current.sessionId===t.sessionId){setActive(t.id);setRight(true);setMobileDock(window.innerWidth<=900);}}if(m.type==='self.applied'){if(!import.meta.env.DEV){sessionStorage.setItem('wb-reload-page','Self edit');location.reload();}return;}if(m.type==='state'){stateRevision.current++;setState(old=>({...old,...m.payload,...(m.payload.sessions?{sessions:reconcileSessions(m.payload.sessions,pendingSessions.current)}:{})}));}if(m.type==='agent.output'){const {sessionId,messageIndex,message}=m.payload;setState(old=>({...old,sessions:old.sessions.map(s=>s.id!==sessionId?s:{...s,messages:s.messages.map((item,index)=>index===messageIndex?message:item)})}));}if(m.type==='connections')setState(old=>({...old,connections:m.payload}));if(m.type==='activity'||m.type==='runLog')setActivity(a=>({...a,[m.payload.sessionId]:[...(a[m.payload.sessionId]||[]),m.payload].slice(-100)}));for(const fn of listeners.current)fn(m);};
    ws.onclose=()=>{setConnected(false);if(!stopped){refresh();timer=setTimeout(open,2000);}};
   }open();return()=>{stopped=true;clearTimeout(timer);socket.current?.close();};
  },[refresh]);
@@ -261,6 +291,7 @@ function App(){
  },[project?.id,state.projects.length]);
  useEffect(()=>{const key=e=>{if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k'){e.preventDefault();setModal('palette');}if(e.key==='Escape'){setPreviewFile(null);setModal('');setMenu(false);}};window.addEventListener('keydown',key);return()=>window.removeEventListener('keydown',key);},[]);
  function go(p){
+  navigationRevision.current++;
   setPreviewFile(null);setMobileNav(false);setMobileDock(false);setPage(p);setMenu(false);
   if(p==='New session')setSessionId(null);
  }
@@ -269,9 +300,9 @@ function App(){
   setFull(false);
   go(session?'Session':'New session');
  }
- function resetComposer(){uploadScope.current++;setUploading(0);setDraft('');setSelectedSkills([]);setAttachments([]);setSelectedRefs([]);}
+ function resetComposer(){setSelectedLibrary([]);setConnectedContext([]);uploadScope.current++;setUploading(0);setDraft('');setSelectedSkills([]);setAttachments([]);setSelectedRefs([]);}
  function newSession(){window.workbenchDesktop?.stopSpeaking?.();window.speechSynthesis?.cancel();setFull(false);setMode('build');resetComposer();go('New session');}
- function selectSession(s){window.workbenchDesktop?.stopSpeaking?.();window.speechSynthesis?.cancel();setPreviewFile(null);if(s.projectId!==project?.id){setRight(false);setFull(false);setMobileDock(false);}const browser=tabs.findLast(t=>t.type==='browser'&&t.sessionId===s.id);if(browser){setActive(browser.id);setRight(true);setFull(false);setMobileDock(window.innerWidth<=900);}setMobileNav(false);setAgent(s.agent);setModel(s.model||'');setEffort(s.effort||'');setMode(s.mode||'build');setProjectId(s.projectId??'');setSessionId(s.id);setPage('Session');resetComposer();}
+ function selectSession(s){navigationRevision.current++;stateRevision.current++;if(!state.sessions.some(item=>item.id===s.id))pendingSessions.current.set(s.id,s);setState(old=>({...old,sessions:old.sessions.some(item=>item.id===s.id)?old.sessions:[s,...old.sessions]}));window.workbenchDesktop?.stopSpeaking?.();window.speechSynthesis?.cancel();setPreviewFile(null);if(s.projectId!==project?.id){setRight(false);setFull(false);setMobileDock(false);}const browser=tabs.findLast(t=>t.type==='browser'&&t.sessionId===s.id);if(browser){setActive(browser.id);setRight(true);setFull(false);setMobileDock(window.innerWidth<=900);}setMobileNav(false);setAgent(s.agent);setModel(s.model||'');setEffort(s.effort||'');setMode(s.mode||'build');setProjectId(s.projectId??'');setSessionId(s.id);setPage('Session');resetComposer();}
  function addTab(type,options={}){const pid=options.projectId||project?.id;if(!pid&&type!=='council')return;const t={id:uid(),type,title:type==='custom-create'?'Add New':kinds.find(k=>k[0]===type)?.[1]||type,projectId:pid,...options};setTabs(ts=>[...ts,t]);setActive(t.id);setRight(true);setFull(false);setMobileDock(window.innerWidth<=900);setMenu(false);return t;}
  function openChatBrowser(url){
   const t={id:uid(),type:'browser',title:'Browser',projectId:project?.id??null,url};
@@ -326,14 +357,16 @@ function App(){
  function drag(e){e.preventDefault();const start=e.clientX,initial=width;const move=ev=>setWidth(Math.max(290,Math.min(window.innerWidth*0.72,initial+start-ev.clientX)));const up=()=>{window.removeEventListener('pointermove',move);window.removeEventListener('pointerup',up);};window.addEventListener('pointermove',move);window.addEventListener('pointerup',up);}
  const visibleSkills=selectedSkills.filter(skill=>skill.projectId===project?.id);
  async function submit(){
+  const sendNavigation=navigationRevision.current;
   messagesRef.current?.follow();
   if((!draft.trim()&&!visibleSkills.length)||busy||uploading||(page==='Session'&&session?.status==='running'))return;setBusy(true);
   if(imageMode){
    try{
     if(!draft.trim()||draft.trim().length>1000)throw Error('Enter an image description of up to 1,000 characters.');
-    if(attachments.length||visibleSkills.length||selectedRefs.some(r=>r.projectId===project?.id))throw Error('Remove attachments, skills and references before generating an image.');
+    if(selectedLibrary.length||connectedContext.length||attachments.length||visibleSkills.length||selectedRefs.some(r=>r.projectId===project?.id))throw Error('Remove attachments, skills and references before generating an image.');
     await flushEdits();
     const result=await api('image-generation','POST',{sessionId:page==='Session'?session?.id:undefined,projectId:project?.id??null,prompt:draft,agent});
+    if(sendNavigation!==navigationRevision.current)return;
     if(page!=='Session')selectSession(result);
     setDraft('');await refresh();
    }catch(e){fail(e);}finally{setBusy(false);}
@@ -342,9 +375,9 @@ function App(){
   let text=draft,selectedMode=mode;const command=text.match(/^\s*\/(plan|build)(?:\s+|$)/);if(command){selectedMode=command[1];text=text.slice(command[0].length);if(!text.trim()){setMode(selectedMode);setDraft('');setBusy(false);return;}}
   const refIds=selectedRefs.filter(r=>r.projectId===project?.id).map(r=>r.id);
   const prompt=[...visibleSkills.map(skill=>'/'+skill.name),text].filter(Boolean).join(' ');
-  try{await flushEdits();if(page==='Session'&&session){await api('session/action','POST',{id:session.id,action:'send',prompt,model,mode:selectedMode,referenceIds:refIds,uploads:attachments,effort:['codex','pi'].includes(agent)?effort:''});}
-   else{const s=await api('sessions','POST',{projectId:project?.id??null,agent,prompt,model,mode:selectedMode,referenceIds:refIds,uploads:attachments,effort:['codex','pi'].includes(agent)?effort:''});selectSession(s);}
-   setDraft('');setSelectedSkills([]);setAttachments([]);setSelectedRefs([]);setMode(selectedMode);await refresh();
+  try{await flushEdits();if(page==='Session'&&session){await api('session/action','POST',{id:session.id,action:'send',prompt,model,mode:selectedMode,referenceIds:refIds,uploads:attachments,libraryIds:selectedLibrary.map(i=>i.id),attachments:connectedContext,effort:['codex','pi'].includes(agent)?effort:''});}
+   else{const s=await api('sessions','POST',{projectId:project?.id??null,agent,prompt,model,mode:selectedMode,referenceIds:refIds,uploads:attachments,libraryIds:selectedLibrary.map(i=>i.id),attachments:connectedContext,effort:['codex','pi'].includes(agent)?effort:''});if(sendNavigation!==navigationRevision.current){await refresh();return;}selectSession(s);}
+   setDraft('');setSelectedSkills([]);setAttachments([]);setSelectedRefs([]);setSelectedLibrary([]);setConnectedContext([]);setMode(selectedMode);await refresh();
   }catch(e){fail(e);}finally{setBusy(false);}
  }
  async function attach(event){
@@ -425,7 +458,7 @@ function App(){
      </div>)}
      {!state.sessions.length&&<p className="side-note">No chats yet</p>}
     </div>
-   </div><div className="side-footer"><button type="button" className="tools-trigger" aria-current={page==='Self edit'?'page':undefined} onClick={()=>{setToolsOpen(false);go('Self edit');}}><Code2 size={15}/> Self edit</button>{window.workbenchDesktop&&<button type="button" className="tools-trigger" onClick={()=>setModal('mobile-pair')}><Monitor size={15}/> Pair a phone</button>}<div className="workspace-tools"><button className="tools-trigger" aria-expanded={toolsOpen} onClick={()=>setToolsOpen(value=>!value)}><Layers size={15}/><span>Workspace tools</span><ChevronDown size={12}/></button>{toolsOpen&&<nav className="workspace-tool-menu" aria-label="Workspace tools">{nav.filter(([name])=>!['Projects','Automations','Deep Research','Inbox'].includes(name)).map(([name,Icon])=><button key={name} onClick={()=>{setToolsOpen(false);go(name);}}><Icon size={15}/>{name}</button>)}<button onClick={()=>{setToolsOpen(false);go('Archived');}}><FolderClosed size={15}/>Archived</button></nav>}</div><button aria-label="Open settings" className="profile-row" onClick={()=>go('Settings')}><Avatar photo={profilePhoto}/><span>{profile}</span><i title={connected?'Runtime connected':'Runtime disconnected'} className={'dot '+(connected?'ok':'')}/><Settings size={15}/></button></div>
+   </div><div className="side-footer"><button type="button" className="tools-trigger" aria-current={page==='Self edit'?'page':undefined} onClick={()=>{setToolsOpen(false);go('Self edit');}}><Code2 size={15}/> Self edit</button>{window.workbenchDesktop&&<button type="button" className="tools-trigger" onClick={()=>setModal('mobile-pair')}><Monitor size={15}/> Pair a phone</button>}{solo.status.enabled&&<button type="button" className="tools-trigger" aria-current={page==='Solo Dev'?'page':undefined} onClick={()=>{setToolsOpen(false);go('Solo Dev');}}><FileText size={15}/> Solo Dev</button>}<div className="workspace-tools"><button className="tools-trigger" aria-expanded={toolsOpen} onClick={()=>setToolsOpen(value=>!value)}><Layers size={15}/><span>Workspace tools</span><ChevronDown size={12}/></button>{toolsOpen&&<nav className="workspace-tool-menu" aria-label="Workspace tools">{nav.filter(([name])=>!['Projects','Automations','Deep Research','Inbox'].includes(name)).map(([name,Icon])=><button key={name} onClick={()=>{setToolsOpen(false);go(name);}}><Icon size={15}/>{name}</button>)}<button onClick={()=>{setToolsOpen(false);go('Archived');}}><FolderClosed size={15}/>Archived</button></nav>}</div><button aria-label="Open settings" className="profile-row" onClick={()=>go('Settings')}><Avatar photo={profilePhoto}/><span>{profile}</span><i title={connected?'Runtime connected':'Runtime disconnected'} className={'dot '+(connected?'ok':'')}/><Settings size={15}/></button></div>
   </aside>}
   <main className="main">
    <header className="topbar">
@@ -453,7 +486,7 @@ function App(){
     </div>}
     {(page==='New session'||page==='Session')&&<div className={'chat-page '+(page==='New session'?'fresh':'')}>
      {page==='New session'?<div className="session-intro">
-      <span className="mobile-chat-mark"><WorkbenchMark size={42}/></span>
+      <span className="mobile-chat-mark"><img src="/brand-mark.svg" width="42" height="42" alt=""/></span>
       <h1>What are we working on?</h1>
      </div>:<ChatHistory key={sessionId} ref={messagesRef} sessionKey={sessionId} positions={scrollPositions}>
       {session?.messages.map((message,index)=><article className={'message '+message.role} key={index}
@@ -483,14 +516,15 @@ function App(){
       {quickActions.map(({label,icon:Icon,prompt})=><button key={label} type="button" onClick={()=>composerRef.current?.insert(prompt)}><Icon size={15} aria-hidden="true"/>{label}</button>)}
      </div>}
      <div className="composer-wrap"><div className={'composer '+(dropActive?'drop-active ':'')+(imageMode?'image-mode':'')} onDragOver={e=>{if(isFileDrag(e.dataTransfer)||e.dataTransfer.types.includes(REF_MIME)){e.preventDefault();setDropActive(true);}}} onDragLeave={e=>{if(!e.currentTarget.contains(e.relatedTarget))setDropActive(false)}} onDrop={receiveDrop}>
-      {page==='New session'&&<div className="composer-project-row"><ComposerProjectSelector projects={project?.kind==='self'?state.projects:ordinaryProjects} value={project?.id??''} onChange={id=>{uploadScope.current++;setUploading(0);setRight(false);setFull(false);setMobileDock(false);setAttachments([]);setSelectedRefs([]);setProjectId(id);}} onCreate={()=>setModal('project')}/></div>}
+      {page==='New session'&&<div className="composer-project-row"><ComposerProjectSelector projects={project?.kind==='self'?state.projects:ordinaryProjects} value={project?.id??''} onChange={id=>{uploadScope.current++;setUploading(0);setRight(false);setFull(false);setMobileDock(false);setAttachments([]);setSelectedRefs([]);setSelectedLibrary([]);setConnectedContext([]);setProjectId(id);}} onCreate={()=>setModal('project')}/></div>}
       {selectedRefs.some(r=>r.projectId===project?.id)&&<div className="reference-strip">{selectedRefs.filter(r=>r.projectId===project?.id).map(r=><ReferenceChip key={r.id} reference={r} remove={()=>setSelectedRefs(rs=>rs.filter(x=>x.id!==r.id))}/>)}</div>}{visibleSkills.length>0&&<div className="skill-strip">{visibleSkills.map(skill=><button key={skill.name} type="button" aria-label={'Remove skill '+skill.name} onClick={()=>setSelectedSkills(current=>current.filter(item=>item!==skill))}><span>/{skill.name}</span><X size={13}/></button>)}</div>}<ComposerInput onSkill={name=>addSkill(name,project?.id)} ref={composerRef} value={draft} onChange={setDraft} projectId={project?.id} placeholder={imageMode?'Describe the image you want to generate…':'Ask '+(state.agents.find(a=>a.id===agent)?.name||'Codex')+' to do anything...'} api={api} onMode={setMode} submit={submit} onReference={r=>r.kind==='pdf-file'?attachFile({projectId:project.id,path:r.path}).catch(fail):attachReference(r)}/>
+      {(!!selectedLibrary.length||!!connectedContext.length)&&<div className="attachment-list">{selectedLibrary.map(item=><button type="button" key={item.id} onClick={()=>setSelectedLibrary(old=>old.filter(i=>i.id!==item.id))}>{item.title} ×</button>)}{connectedContext.map((item,i)=><button type="button" key={i} onClick={()=>setConnectedContext(old=>old.filter((_,j)=>j!==i))}>{item.name} ×</button>)}</div>}
       {attachments.length>0&&<div className="attachment-list">{attachments.map((a,i)=><button key={i} onClick={()=>setAttachments(x=>x.filter((_,j)=>i!==j))}>{a.name} ×</button>)}</div>}
       {imageMode&&<div className="image-mode-hint">Image mode · Prompts are sent to Pollinations</div>}
       <div className="compose-tools">
        <div className="composer-context">
-        <span className="mobile-desktop-attach"><IconButton icon={Paperclip} label="Attach file" onClick={()=>fileInput.current?.click()}/></span>
-        <MobileAttachMenu onFiles={files=>void queueFiles(files)} onError={fail} onProject={()=>go('Projects')} onConnections={()=>go('Connections')} onImages={()=>setImageMode(v=>!v)}/>
+        <ComposerAddMenu api={api} projectId={project?.id} connections={state.connections} onFiles={()=>fileInput.current?.click()} onProjects={()=>go('Projects')} onImages={()=>setImageMode(v=>!v)} onSkill={name=>addSkill(name,project?.id)} onLibrary={item=>{if(item.kind==='prompts')composerRef.current?.insert(item.content);else setSelectedLibrary(old=>old.some(i=>i.id===item.id)?old:[...old,item]);}} onContext={item=>setConnectedContext(old=>[...old,item])}/>
+        <MobileAttachMenu connections={state.connections} onFiles={files=>void queueFiles(files)} onError={fail} onProject={()=>go('Projects')} onConnections={()=>go('Connections')} onImages={()=>setImageMode(v=>!v)} loadItems={async view=>view.kind==='skills'?(await api('composer/context?project='+encodeURIComponent(project?.id||''))).skills:view.kind==='connection'?(await api('connections/browse','POST',{id:view.id,query:'',cursor:''})).items:api('library?kind='+view.id)} onSelect={async(view,item)=>{if(view.kind==='skills')addSkill(item.name,project?.id);else if(view.kind==='connection'){const detail=await api('connections/item','POST',{id:view.id,itemId:item.id});setConnectedContext(old=>[...old,{name:detail.title||item.title,text:detail.text}]);}else{const detail=await api('library/item?id='+encodeURIComponent(item.id));if(detail.kind==='prompts')composerRef.current?.insert(detail.content);else setSelectedLibrary(old=>old.some(i=>i.id===detail.id)?old:[...old,detail]);}}}/>
         <input hidden type="file" multiple accept={attachmentTypes} ref={fileInput} onChange={attach}/>
         <button type="button" className={"icon-btn image-mode-toggle "+(imageMode?"selected":"")} aria-label="Generate images" aria-pressed={imageMode} title="Generate images with Pollinations" onClick={()=>{setImageMode(!imageMode);composerRef.current?.focus();}}><ImageIcon size={17}/></button>
 
@@ -508,6 +542,7 @@ function App(){
     {page==='Self edit'&&<SelfEditPanel api={api} state={state} begin={beginSelfEdit} fail={fail} flushEdits={()=>flushEdits(state.selfEdit?.projectId)}/>}
     {page==='Deep Research'&&<DeepResearchWorkspace key={researchTarget?.nonce||'research'} projects={state.projects} api={api} runs={researchRuns} target={researchTarget}/>}
     {page==='Library'&&<LibraryWorkspace api={api}/>}
+    {page==='Solo Dev'&&solo.status.enabled&&<SoloDevWorkspace api={api} mutate={solo.mutate} revision={solo.status.revision} projects={state.projects}/>}
     {page==='Custom Agents'&&<CustomAgentsWorkspace api={api} projects={state.projects} projectId={project?.id} fail={fail} onRun={async(customAgentId,prompt,pid)=>{await flushEdits();const s=await api('sessions','POST',{customAgentId,prompt,projectId:pid||null});selectSession(s);await refresh();}}/>}
     {page==='Inbox'&&<InboxView state={state} api={api} projectId={project?.id} openItem={openInboxItem} reply={i=>replyInbox(i).catch(fail)} fail={fail}/>}
     {page==='Projects'&&<div className="page-pad projects-page"><div className="page-heading"><div><h1>Projects</h1><p className="sub">Manage local workspaces and their sessions.</p></div><button className="primary" onClick={()=>setModal('project')}><Plus size={16}/> New project</button></div><div className="rows">{ordinaryProjects.map(p=><div className="project-card" key={p.id}><ProjectIcon project={p} size={20}/><div className="project-list-description"><b>{p.name}</b><p title={p.path}>{p.path}</p>{p.description&&<p>{p.description}</p>}</div><div className="project-list-actions"><button className="secondary" aria-label={'Overview for '+p.name} onClick={()=>showOverview(p.id)}>Overview</button><button className="secondary" onClick={()=>{setProjectId(p.id);newSession();}}>New session</button><IconButton icon={FileCode} label={'Edit '+p.name} onClick={()=>{setEditingProject(p);setModal('edit-project');}}/><IconButton icon={FolderClosed} label={'Archive '+p.name} disabled={p.kind==='self'} onClick={()=>archiveProject(p)}/><IconButton icon={Trash2} label={'Delete '+p.name} disabled={p.kind==='self'} onClick={()=>deleteProject(p)}/></div></div>)}</div><div className="section-heading spaced"><h2>All sessions</h2></div><SessionList sessions={recentSessions} state={state} select={selectSession} remove={deleteSession}/></div>}
@@ -518,9 +553,11 @@ function App(){
     {page==='Automations'&&<div className="page-pad"><div className="page-heading"><div><h1>Automations</h1><p className="sub">Run skills in the background from scheduled or incoming events.</p></div><button className="secondary" onClick={()=>{setSuggestion(null);setModal('schedule');}}><Plus size={16}/> Simple schedule</button></div><DailyAutomationIdeas state={state} projectId={project?.id} onChoose={idea=>{setSuggestion(idea);setModal('schedule');}}/><TriggerPanel state={state} api={api} projectId={project?.id} modal={setModal} openInbox={()=>go('Inbox')} fail={fail}/><div className="section-heading spaced"><h2>Simple schedules</h2></div><div className="rows">{state.schedules.map(s=><div className="project-card" key={s.id}><Clock size={18}/><div><b>{s.name}</b><p>{s.frequency} · {s.enabled?new Date(s.nextRun).toLocaleString():'Paused'}</p></div><span className="spacer"/>{[['run',Play],['toggle',s.enabled?Pause:Play],['delete',Trash2]].map(([a,I])=><IconButton key={a} icon={I} label={a} onClick={()=>{if(a==='delete'&&!confirm('Delete task?'))return;api('schedules/action','POST',{id:s.id,action:a}).then(refresh).catch(fail);}}/>)}</div>)}</div>{!state.schedules.length&&<p className="sub">No tasks have been scheduled.</p>}</div>}
     {page==='Connections'&&<ConnectionsPanel connections={state.connections||[]} api={api} refresh={refresh}/>}
     {page==='Settings'&&<div className="page-pad settings-page"><h1>Settings</h1>
-      <div className="settings-layout"><nav aria-label="Settings sections">{[['Profile',Settings],['Appearance',SlidersHorizontal],['Providers',Cpu],['Skills',BookOpen],['Browser',Globe],['Runtime',Activity],['Help',BookOpen],['Info',Shield]].map(([section,Icon])=><button key={section} aria-current={settingsSection===section?'page':undefined} onClick={()=>setSettingsSection(section)}><Icon size={15}/>{section}</button>)}</nav>
+      <div className="settings-layout"><nav aria-label="Settings sections">{[['Profile',Settings],...(solo.status.enabled?[['Solo Dev Management',FileText]]:[]),['Appearance',SlidersHorizontal],['Backup',Download],['Providers',Cpu],['Skills',BookOpen],['Browser',Globe],['Runtime',Activity],['Help',BookOpen],['Info',Shield]].map(([section,Icon])=><button key={section} aria-current={settingsSection===section?'page':undefined} onClick={()=>setSettingsSection(section)}><Icon size={15}/>{section}</button>)}</nav>
      <div className="settings-content">
-      {settingsSection==='Profile'&&<section><h2>Profile</h2><ProfilePhoto photo={profilePhoto} onPhoto={updateProfilePhoto} fail={fail}/><label>Display name<input value={profile} maxLength={60} onChange={e=>{setProfile(e.target.value);localStorage.setItem('wb-profile',JSON.stringify(e.target.value));}}/></label></section>}
+      {settingsSection==='Profile'&&<section><h2>Profile</h2><ProfilePhoto photo={profilePhoto} onPhoto={updateProfilePhoto} fail={fail}/><label>Display name<input value={profile} maxLength={60} onChange={e=>{setProfile(e.target.value);localStorage.setItem('wb-profile',JSON.stringify(e.target.value));}}/></label><label className="solo-toggle"><input type="checkbox" checked={solo.status.enabled} onChange={e=>{solo.mutate('toggle',{enabled:e.target.checked}).catch(fail);}}/>Solo Dev Channel</label>{solo.error&&<p role="alert">{solo.error}</p>}</section>}
+      {settingsSection==='Solo Dev Management'&&solo.status.enabled&&<SoloDevSettings api={api} mutate={solo.mutate} revision={solo.status.revision}/>}
+      {settingsSection==='Backup'&&<ProfileBackupSettings/>}
       {settingsSection==='Appearance'&&<ThemeSettings {...themeSettings} fail={fail}/>}
       {settingsSection==='Providers'&&<ProviderSettings api={api} onChange={()=>setProviderRevision(v=>v+1)}/>}
       {settingsSection==='Skills'&&<SkillsSettings api={api} fail={fail} onUse={()=>{newSession();addSkill('skill',project?.id);}}/>}

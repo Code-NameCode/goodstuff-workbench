@@ -3,8 +3,9 @@ import {randomUUID} from 'node:crypto';
 export const researchModes = [
  {id:'quick',name:'Quick Research',rounds:1,queries:3,documents:5},
  {id:'deep',name:'Deep Research',rounds:3,queries:4,documents:15},
- {id:'extended',name:'Extended Research',rounds:5,queries:5,documents:25}
+ {id:'extended',name:'Enhanced Research',rounds:5,queries:5,documents:25}
 ];
+export const legacyExtendedMarkdown=['![Goodstuff Work: Extended Research](extended-banner.svg)','**{{title}}**<br>\nPrepared for {{prepared_for}} by {{author}} on {{date}}','> [!NOTE]\n> **Executive summary**<br>\n> {{summary}}','## 💰 Budget\n\n{{budget}}','## 🧩 Workstreams\n\n{{workstreams}}','## ⚠️ Options and risks\n\n{{risks}}','<details>\n<summary><b>Evidence and open questions</b></summary>\n\n{{sources}}\n\n{{questions}}\n\n</details>','---\n\n<sub>Goodstuff Work · {{confidentiality}}</sub>'].join('\n\n');
 const layouts={
  quick:{
   sections:[['answer','The answer','Answer directly in two or three sentences.'],['question','Question',''],['findings','Key facts','Select up to four important verified facts.'],['confidence','Confidence',''],['sources','Sources','']],
@@ -15,12 +16,12 @@ const layouts={
   markdown:['![Goodstuff Work: Deep Research](deep-banner.svg)','**{{title}}**<br>\nPrepared for {{prepared_for}} by {{author}} on {{date}}','> [!IMPORTANT]\n> **Summary and recommendation**<br>\n> {{summary}}','## 🔍 Findings\n\n{{findings}}','## ✅ Verification log\n\n{{sources}}','## ⚖️ Where sources disagree\n\n{{disagreements}}','## 🧭 Next steps\n\n{{next_steps}}','---\n\n<sub>Goodstuff Work · {{confidentiality}}</sub>'].join('\n\n')
  },
  extended:{
-  sections:[['summary','Executive summary','Summarize the objective, conclusion and recommendation.'],['budget','Budget',''],['workstreams','Workstreams','Group verified findings by workstream.'],['risks','Options and risks','Identify supported options, risks and assumptions.'],['sources','Evidence and open questions',''],['questions','Open questions','']],
-  markdown:['![Goodstuff Work: Extended Research](extended-banner.svg)','**{{title}}**<br>\nPrepared for {{prepared_for}} by {{author}} on {{date}}','> [!NOTE]\n> **Executive summary**<br>\n> {{summary}}','## 💰 Budget\n\n{{budget}}','## 🧩 Workstreams\n\n{{workstreams}}','## ⚠️ Options and risks\n\n{{risks}}','<details>\n<summary><b>Evidence and open questions</b></summary>\n\n{{sources}}\n\n{{questions}}\n\n</details>','---\n\n<sub>Goodstuff Work · {{confidentiality}}</sub>'].join('\n\n')
+  sections:[['summary','Executive summary','Summarize the objective, conclusion and supported recommendation.'],['question','Research objective',''],['workstreams','Key findings','Group verified findings by theme.'],['risks','Options and risks','Identify supported options, risks and assumptions.'],['next_steps','Recommended actions',''],['method','Methodology',''],['limitations','Limitations',''],['sources','References',''],['questions','Open questions',''],['budget','Research resource usage','']],
+  markdown:['# {{title}}','**Research report**  \nPrepared for {{prepared_for}} · {{author}} · {{date}}  \n{{confidentiality}}','---','## Executive summary\n\n{{summary}}','## Research objective\n\n{{question}}','## Findings and analysis\n\n{{workstreams}}','## Options and risks\n\n{{risks}}','## Recommended actions\n\n{{next_steps}}','## Methodology\n\n{{method}}','## Limitations\n\n{{limitations}}','## References\n\n{{sources}}','## Open questions\n\n{{questions}}','<details>\n<summary>Appendix · Research resource usage</summary>\n\n{{budget}}\n\n</details>'].join('\n\n')
  }
 };
 const special=new Set(['sources','scope','limitations','questions']);
-const brandedSpecial=new Set(['sources','question','confidence','disagreements','budget','questions','next_steps','risks']);
+const brandedSpecial=new Set(['sources','question','confidence','disagreements','budget','questions','next_steps','risks','method','limitations']);
 const metadataTokens=new Set(['prepared_for','author','date','confidentiality']);
 export function researchDataSections(template){
  const excluded=template.format==='goodstuff-v1'?brandedSpecial:special;
@@ -105,12 +106,16 @@ export function renderResearchReport(template,{title,question=title,claims=[],as
      if(items.length)rows.push([escapeText(g.heading||'Workstream'),items.map(line).filter(Boolean).join(' '),confidence(items)]);
     }
     for(const c of list.filter(c=>!used.has(c.id)))rows.push(['Workstream '+(rows.length+1),line(c)||'Insufficient evidence',confidence([c])]);
-    values[s.id]=rows.length?table(['Workstream','Finding','Confidence'],rows):bullets([]);
+    values[s.id]=template.markdown.includes('## Findings and analysis')
+     ?rows.map(([heading,finding,confidence],i)=>'### '+(i+1)+'. '+heading+'\n\n'+finding+'\n\n*Evidence confidence: '+confidence.replace(/^[^a-zA-Z]+/,'')+'*').join('\n\n')||bullets([])
+     :rows.length?table(['Workstream','Finding','Confidence'],rows):bullets([]);
    }else values[s.id]=bullets(s.id==='findings'&&template.mode==='quick'?list.slice(0,4):list);
   }
   const all=template.sections.flatMap(s=>selected(s.id));
   const unique=[...new Map(all.map(c=>[c.id,c])).values()];
   values.question=escapeText(question);
+  values.method=escapeText(method||'The research used retrieved sources and checked claims against the available evidence.');
+  values.limitations=limitations.length?limitations.map(x=>'- '+escapeText(x)).join('\n'):'No specific limitations were recorded.';
   const multi=unique.filter(c=>new Set((c.evidence||[]).map(e=>host(sourceById.get(e.sourceId)?.url))).size>=2).length;
   values.confidence=unique.length>=3&&multi>unique.length/2&&!limitations.length?'🟢 High: **Most selected claims have support from multiple source domains.**':unique.length&&!limitations.length?'🟡 Medium: **Evidence is limited to the retrieved sources.**':'🔴 Low: **Evidence gaps or limitations remain.**';
   values.disagreements=limitations.filter(x=>/conflict|disagree|contradic/i.test(x)).map(x=>'- '+escapeText(x)).join('\n')||'No specific disagreement was recorded in the retrieved evidence.';
@@ -130,6 +135,9 @@ export function renderResearchReport(template,{title,question=title,claims=[],as
   values.budget=table(['Limit','Approved','Used','Remaining'],budgetRows);
   const log=unique.map(c=>{const refs=links(c);return refs.length?[escapeText(c.text),refs.join(' '),new Set((c.evidence||[]).map(e=>host(sourceById.get(e.sourceId)?.url))).size>=2?'✅ Multiple source domains':'⚠️ Single source domain']:null;}).filter(Boolean);
   values.sources=template.mode==='quick'?table(['Title','Publisher','Date','Link'],sources.filter(s=>cited.has(s.id)).map(s=>[escapeText(s.title),escapeText(s.publisher||host(s.url)),escapeText(s.published||'Not available'),'['+s.id+']('+urlForMarkdown(s.url)+')'])):table(['Claim','Sources','Status'],log);
+  if(template.mode==='extended'&&template.markdown.includes('## Findings and analysis')){
+   values.sources=sources.filter(s=>cited.has(s.id)).map(s=>'- **'+escapeText(s.id)+'** · ['+escapeText(s.title)+']('+urlForMarkdown(s.url)+'). '+escapeText(s.publisher||host(s.url))+'. Published '+escapeText(s.published||'date unavailable')+' · Retrieved '+escapeText(s.retrieved?.slice(0,10)||'date unavailable')+'.').join('\n');
+  }
   if(!cited.size)values.sources='No verified sources cited.';
   values.questions=(questions.length?'- Still unknown: '+questions.map(escapeText).join('\n- Still unknown: '):'- No additional questions recorded.')+(limitations.length?'\n- Research limitations: '+limitations.map(escapeText).join('; '):'');
  }

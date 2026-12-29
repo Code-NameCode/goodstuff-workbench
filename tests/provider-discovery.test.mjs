@@ -1,5 +1,16 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+
+test('Mistral model cards retain chat models and their context limits',async()=>{
+ const models=await discoverProviderModels({baseUrl:'https://api.mistral.ai/v1',apiKey:'fixture'},async()=>({ok:true,json:async()=>({data:[
+  {id:'mistral-small',type:'base',max_context_length:32000,capabilities:{completion_chat:true,reasoning:true}},
+  {id:'custom',type:'fine-tuned',capabilities:{completion_chat:true}},
+  {id:'classifier',type:'fine-tuned',capabilities:{completion_chat:false}}
+ ]})}));
+ assert.deepEqual(models.filter(m=>!m.unavailable).map(m=>m.id),['custom','mistral-small']);
+ assert.equal(models.find(m=>m.id==='classifier').unavailable,true);
+ assert.equal(models.find(m=>m.id==='mistral-small').contextWindow,32000);assert.equal(models.find(m=>m.id==='mistral-small').reasoning,true);
+});
 import {discoverProviderModels,openCodeGoBase,openCodeGoModels} from '../server/provider-models.mjs';
 import {providerPresets} from '../server/pi-providers.mjs';
 import {presets,discoverDraftModels} from '../standalone/providers.js';

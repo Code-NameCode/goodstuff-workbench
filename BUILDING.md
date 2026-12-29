@@ -1,5 +1,9 @@
 # Goodstuff-Work application builds
 
+## Saving build logs
+
+Normal build commands print to the console. To save output under the ignored `.build-cache/logs/` directory, use `npm run build:logged -- build`. Supported tasks also include `build:standalone`, `build:windows`, `build:android`, `package` and `test`. The command preserves the task's exit status.
+
 ## Windows
 
 Install Node.js and run `npm ci`, then `npm run build:windows` on 64-bit Windows. The NSIS installer is written to `release/Goodstuff-Work Setup 0.4.9.exe`.

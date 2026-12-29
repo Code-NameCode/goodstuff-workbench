@@ -13,7 +13,7 @@ export default defineConfig({
   name:'standalone-offline-shell',
   generateBundle(_options,bundle){
    const version=createHash('sha256');
-   const publicAssets=['icon.svg','icon-32.png','icon-192.png','icon-512.png','startup.svg','licenses/material-icon-theme.txt'];
+   const publicAssets=['icon.svg','brand-mark.svg','icon-32.png','icon-192.png','icon-512.png','startup.svg','licenses/material-icon-theme.txt','fonts/Lato-Regular.ttf.license.txt','fonts/SourceSerif.ttf.license.txt','fonts/JetBrainsMono.ttf.license.txt'];
    for(const file of publicAssets){
     const source=readFileSync(pathFromRoot('./public/'+file));
     this.emitFile({type:'asset',fileName:file,source});

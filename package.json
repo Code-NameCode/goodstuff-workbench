@@ -1,12 +1,13 @@
 {
   "name": "workbench-agent-workspace",
-  "version": "0.5.1",
+  "version": "0.5.4",
   "description": "Goodstuff Work coding workspace",
   "main": "desktop/main.cjs",
   "scripts": {
     "dev": "concurrently -k \"node server/index.mjs\" \"vite --host 127.0.0.1\"",
     "start": "node server/index.mjs",
     "build": "vite build && npm run build:standalone",
+    "build:logged": "node scripts/run-logged.mjs",
     "build:standalone": "vite build --config vite.standalone.config.js",
     "build:windows": "npm run build && electron-builder --win nsis --config.npmRebuild=false --config.electronDist=node_modules/electron/dist",
     "build:android": "npm run build:standalone && cd android && gradlew.bat assembleDebug",
@@ -45,6 +46,7 @@
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "read-excel-file": "^9.3.32",
+    "sharp": "^0.34.5",
     "typebox": "^1.1.24",
     "typescript": "^7.1.2",
     "vite": "^8.4.6",
@@ -74,7 +76,9 @@
       "package.json"
     ],
     "asarUnpack": [
-      "**/node_modules/node-pty/**"
+      "**/node_modules/node-pty/**",
+      "**/node_modules/sharp/**",
+      "**/node_modules/@img/**"
     ],
     "directories": {
       "output": "release"

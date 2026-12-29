@@ -5,6 +5,9 @@ import DesignPreview from './DesignPreview.jsx';
 import StyledExports from './StyledExports.jsx';
 import {ReportPreview} from './DeepResearchPanel.jsx';
 import './library.css';
+import LibraryModal from './LibraryModal.jsx';
+import {useIsMobile} from './mobileViewport.js';
+import TemplatePreview from './TemplatePreview.jsx';
 
 const sections=[
  ['reports','Reports',FileText,'Saved Deep Research reports'],
@@ -26,6 +29,7 @@ export default function LibraryWorkspace({api}){
  const [draft,D]=useState(null),[query,Q]=useState(''),[sources,U]=useState(null),[sourceId,F]=useState('');
  const [error,E]=useState(''),[notice,N]=useState(''),[busy,B]=useState(false);
  const [filePreview,W]=useState('');
+ const mobile=useIsMobile();
  const current=sections.find(s=>s[0]===kind);
  async function load(){I(await api('library?kind='+kind));}
  useEffect(()=>{let live=true;api('library?kind='+kind).then(v=>{if(live)I(v);}).catch(e=>{if(live)E(e.message);});return()=>{live=false;};},[api,kind]);
@@ -58,6 +62,37 @@ export default function LibraryWorkspace({api}){
   });
  }
  const shown=items.filter(i=>[i.title,i.description,...i.tags].join(' ').toLowerCase().includes(query.toLowerCase()));
+ const editor=draft?(<form className="library-card library-form" onSubmit={save}>
+     <h3>{draft.id?'Edit item':'New '+current[1]+' item'}</h3>
+     <label>Title<input required maxLength={200} value={draft.title} onChange={e=>D({...draft,title:e.target.value})}/></label>
+     <label>Description<input maxLength={1000} value={draft.description||''} onChange={e=>D({...draft,description:e.target.value})}/></label>
+     <label>Tags<input placeholder="Comma-separated tags" value={draft.tags.join(',')} onChange={e=>D({...draft,tags:e.target.value.split(',')})}/></label>
+     {kind==='templates'?['html','css','js'].map(k=><div key={k}><label>{k==='js'?'JavaScript':k.toUpperCase()}<textarea className="library-code" rows={7} value={draft.content[k]||''} onChange={e=>D({...draft,content:{...draft.content,[k]:e.target.value}})}/></label>
+      <label>Import .{k} file<input type="file" accept={'.'+k+(k==='html'?',.htm':'')} onChange={e=>{importText(e.target.files?.[0],k);e.target.value='';}}/></label></div>):
+      <label>{kind==='prompts'?'Prompt':kind==='designs'?'DESIGN.md content':'Content'}<textarea rows={10} value={draft.content||''} onChange={e=>D({...draft,content:e.target.value})}/></label>}
+     {kind==='designs'&&<label>Import DESIGN.md<input type="file" accept=".md,.markdown,text/markdown" onChange={e=>{importText(e.target.files?.[0]);e.target.value='';}}/></label>}
+     {kind==='extras'&&<label>Attach photo, TXT or Markdown (including SVG, up to 8 MB)<input type="file" accept=".png,.jpg,.jpeg,.webp,.gif,.svg,.txt,.md,.markdown" onChange={e=>{const f=e.target.files?.[0];if(f)action(async()=>{if(f.size>8*1024*1024)throw Error('File must be 8 MB or smaller');const file=await readFile(f);D(old=>({...old,file,title:old.title||f.name}));});}}/> 
+      {draft.file&&<small>{draft.file.name}</small>}</label>}
+     <div className="library-actions"><button className="primary" disabled={busy}>Save item</button><button type="button" className="secondary" onClick={()=>D(null)}>Cancel</button></div>
+    </form>):null;
+ const detail=item&&selected===item.id?(<article className="library-card">
+      <h3>{item.title}</h3>{item.description&&<p className="sub">{item.description}</p>}
+      {!!item.tags.length&&<p className="sub">{item.tags.join(' · ')}</p>}
+      <div className="library-actions"><button className="secondary" onClick={()=>D(structuredClone(item))}><Pencil size={14}/> Edit</button>
+       <button className="secondary" disabled={busy} onClick={remove}><Trash2 size={14}/> Delete</button>
+       {kind!=='templates'&&item.content&&<><button className="secondary" onClick={()=>copy(item.content)}><Copy size={14}/> Copy</button>
+        <button className="secondary" onClick={()=>downloadText(kind==='designs'?'DESIGN.md':item.title.replace(/[\\/:*?"<>|]/g,'_')+'.md',item.content,'text/markdown')}><Download size={14}/> Download text</button></>}
+       {kind==='reports'&&<a className="secondary" href={'/api/library/export?id='+item.id}><Download size={14}/> Download with assets</a>}
+      </div>
+      {typeof item.content==='string'&&item.content&&<div className="library-actions"><StyledExports kind="library" id={item.id}/></div>}
+      {kind==='templates'?<TemplatePreview key={item.id} item={item} onCopy={copy} onDownload={downloadText}/>:
+       item.content&&(kind==='reports'?<ReportPreview run={{report:item.content,mode:item.source?.mode,template:{format:item.source?.format}}}/>:kind==='designs'?<DesignPreview content={item.content}/>:kind==='prompts'?<pre className="library-prompt">{item.content}</pre>:<MessageMarkdown text={item.content}/>)}
+      {item.file&&<div className="library-file">
+       {item.file.mime.startsWith('image/')&&<img src={'/api/library/file?id='+item.id} alt={item.file.name}/>}
+       {filePreview&&<><pre className="library-prompt">{filePreview.slice(0,100000)}</pre>{filePreview.length>100000&&<small>Preview shortened. Download the file for the full content.</small>}</>}
+       <a className="secondary" href={'/api/library/file?id='+item.id+'&download=1'}><Download size={14}/> {item.file.name}</a>
+      </div>}
+     </article>):null;
  return <div className="page-pad library-page">
   <div className="page-heading"><div><h1><BookOpen size={25}/> Library</h1><p className="sub">Save and reuse material across your workspace.</p></div></div>
   <div className="library-layout">
@@ -70,42 +105,18 @@ export default function LibraryWorkspace({api}){
     {sources&&<div className="library-card"><label>Choose a saved result<select value={sourceId} onChange={e=>F(e.target.value)}><option value="">Select a result</option>{sources.map(s=><option key={s.id} value={s.id}>{s.title}</option>)}</select></label>
      {!sources.length&&<p className="sub">No completed results are available.</p>}
      <div className="library-actions"><button className="primary" disabled={!sourceId||busy} onClick={importSource}>Save to Library</button><button className="secondary" onClick={()=>U(null)}>Cancel</button></div></div>}
-    {draft?<form className="library-card library-form" onSubmit={save}>
-     <h3>{draft.id?'Edit item':'New '+current[1]+' item'}</h3>
-     <label>Title<input required maxLength={200} value={draft.title} onChange={e=>D({...draft,title:e.target.value})}/></label>
-     <label>Description<input maxLength={1000} value={draft.description||''} onChange={e=>D({...draft,description:e.target.value})}/></label>
-     <label>Tags<input placeholder="Comma-separated tags" value={draft.tags.join(',')} onChange={e=>D({...draft,tags:e.target.value.split(',')})}/></label>
-     {kind==='templates'?['html','css','js'].map(k=><div key={k}><label>{k==='js'?'JavaScript':k.toUpperCase()}<textarea className="library-code" rows={7} value={draft.content[k]||''} onChange={e=>D({...draft,content:{...draft.content,[k]:e.target.value}})}/></label>
-      <label>Import .{k} file<input type="file" accept={'.'+k+(k==='html'?',.htm':'')} onChange={e=>{importText(e.target.files?.[0],k);e.target.value='';}}/></label></div>):
-      <label>{kind==='prompts'?'Prompt':kind==='designs'?'DESIGN.md content':'Content'}<textarea rows={10} value={draft.content||''} onChange={e=>D({...draft,content:e.target.value})}/></label>}
-     {kind==='designs'&&<label>Import DESIGN.md<input type="file" accept=".md,.markdown,text/markdown" onChange={e=>{importText(e.target.files?.[0]);e.target.value='';}}/></label>}
-     {kind==='extras'&&<label>Attach photo, TXT or Markdown (including SVG, up to 8 MB)<input type="file" accept=".png,.jpg,.jpeg,.webp,.gif,.svg,.txt,.md,.markdown" onChange={e=>{const f=e.target.files?.[0];if(f)action(async()=>{if(f.size>8*1024*1024)throw Error('File must be 8 MB or smaller');const file=await readFile(f);D(old=>({...old,file,title:old.title||f.name}));});}}/> 
-      {draft.file&&<small>{draft.file.name}</small>}</label>}
-     <div className="library-actions"><button className="primary" disabled={busy}>Save item</button><button type="button" className="secondary" onClick={()=>D(null)}>Cancel</button></div>
-    </form>:<>
+    <div className="library-browser">
+     <div className="library-list-pane">
      <label className="library-search"><Search size={16}/><input placeholder="Search this section" value={query} onChange={e=>Q(e.target.value)}/></label>
      <div className="library-items">{shown.map(i=><button key={i.id} className={selected===i.id?'selected':''} onClick={()=>open(i.id)}><strong>{i.title}</strong><small>{i.description||new Date(i.updated).toLocaleDateString()}</small></button>)}</div>
      {!shown.length&&<p className="sub">{query?'No matching items.':'Nothing saved here yet.'}</p>}
-     {item&&selected===item.id&&<article className="library-card">
-      <h3>{item.title}</h3>{item.description&&<p className="sub">{item.description}</p>}
-      {!!item.tags.length&&<p className="sub">{item.tags.join(' · ')}</p>}
-      <div className="library-actions"><button className="secondary" onClick={()=>D(structuredClone(item))}><Pencil size={14}/> Edit</button>
-       <button className="secondary" disabled={busy} onClick={remove}><Trash2 size={14}/> Delete</button>
-       {kind!=='templates'&&item.content&&<><button className="secondary" onClick={()=>copy(item.content)}><Copy size={14}/> Copy</button>
-        <button className="secondary" onClick={()=>downloadText(kind==='designs'?'DESIGN.md':item.title.replace(/[\\/:*?"<>|]/g,'_')+'.md',item.content,'text/markdown')}><Download size={14}/> Download text</button></>}
-       {kind==='reports'&&<a className="secondary" href={'/api/library/export?id='+item.id}><Download size={14}/> Download with assets</a>}
-      </div>
-      {typeof item.content==='string'&&item.content&&<div className="library-actions"><StyledExports kind="library" id={item.id}/></div>}
-      {kind==='templates'?['html','css','js'].filter(k=>item.content[k]).map(k=><section className="library-code-block" key={k}><header><b>{k.toUpperCase()}</b><button className="secondary" onClick={()=>copy(item.content[k])}>Copy</button>
-       <button className="secondary" onClick={()=>downloadText(item.title+'.'+k,item.content[k])}>Download</button></header><pre><code>{item.content[k]}</code></pre></section>):
-       item.content&&(kind==='reports'?<ReportPreview run={{report:item.content,mode:item.source?.mode,template:{format:item.source?.format}}}/>:kind==='designs'?<DesignPreview content={item.content}/>:kind==='prompts'?<pre className="library-prompt">{item.content}</pre>:<MessageMarkdown text={item.content}/>)}
-      {item.file&&<div className="library-file">
-       {item.file.mime.startsWith('image/')&&<img src={'/api/library/file?id='+item.id} alt={item.file.name}/>}
-       {filePreview&&<><pre className="library-prompt">{filePreview.slice(0,100000)}</pre>{filePreview.length>100000&&<small>Preview shortened. Download the file for the full content.</small>}</>}
-       <a className="secondary" href={'/api/library/file?id='+item.id+'&download=1'}><Download size={14}/> {item.file.name}</a>
-      </div>}
-     </article>}
-    </>}
+     </div>
+     {!mobile&&<div className="library-detail-pane" key={`${selected||'new'}-${!!draft}`}>{draft?editor:detail||<p className="library-empty-detail">Select an item to preview it.</p>}</div>}
+    </div>
+    {mobile&&(draft||selected)&&<LibraryModal title={draft?(draft.id?'Edit item':'New item'):(item?.title||'Library item')} onClose={()=>{D(null);S(null);V(null);}}>
+     {error&&<p role="alert" className="council-error">{error}</p>}
+     {draft?editor:detail||<p role="status">Loading item…</p>}
+    </LibraryModal>}
    </main>
   </div>
  </div>;

@@ -1,5 +1,7 @@
 import React,{useState} from 'react';
-import {Star} from 'lucide-react';
+import {Star,ChevronDown,Check} from 'lucide-react';
+import MobileDialog from '../src/MobileDialog.jsx';
+import {useIsMobile} from '../src/mobileViewport.js';
 
 const storageKey='wb-standalone-model-favorites';
 function readFavorites(){
@@ -7,6 +9,8 @@ function readFavorites(){
 }
 
 export default function ModelPicker({providers,selected,disabled,onChoose}){
+ const mobile=useIsMobile();
+ const [open,setOpen]=useState(false);
  const [favorites,setFavorites]=useState(readFavorites);
  const value=JSON.stringify([selected.id,selected.model]);
  const [tab,setTab]=useState(()=>readFavorites().includes(value)?'favorites':'all');
@@ -21,8 +25,16 @@ export default function ModelPicker({providers,selected,disabled,onChoose}){
   setTab(starred?'all':'favorites');
  }
  function choose(next){
-  setTab(favorites.includes(next)?'favorites':'all');onChoose(next);
+  setTab(favorites.includes(next)?'favorites':'all');onChoose(next);setOpen(false);
  }
+ if(mobile)return <div className="standalone-model-picker mobile-model-picker">
+  <button type="button" className="mobile-model-trigger" aria-label="Choose model" aria-haspopup="dialog" aria-expanded={open} disabled={disabled} onPointerDown={e=>{if(document.activeElement?.matches('textarea'))e.preventDefault();}} onClick={e=>{e.currentTarget.focus({preventScroll:true});setOpen(true);}}><span>{selected.name} · {selected.model||'Choose model'}</span><ChevronDown size={15}/></button>
+  {open&&<MobileDialog title="Choose model" onClose={()=>setOpen(false)}>
+   <div className="mobile-model-tabs"><button type="button" aria-pressed={tab==='all'} onClick={()=>setTab('all')}>All models</button><button type="button" aria-pressed={tab==='favorites'} onClick={()=>setTab('favorites')}><Star size={15}/> Favorites</button></div>
+   <div className="mobile-model-options">{options.filter(o=>tab==='all'||favorites.includes(o.value)).map(o=><button type="button" key={o.value} aria-pressed={o.value===value} onClick={()=>choose(o.value)}><span>{o.label}</span>{o.value===value&&<Check size={18}/>}</button>)}{tab==='favorites'&&!favorites.length&&<p>No favorite models yet.</p>}</div>
+   <button type="button" className="mobile-model-favorite" disabled={!selected.model} onClick={toggle}><Star size={16} fill={starred?'currentColor':'none'}/> {starred?'Remove current favorite':'Favorite current model'}</button>
+  </MobileDialog>}
+ </div>;
  return <div className="standalone-model-picker">
   <div className="model-tabs" aria-label="Model filters">
    <button type="button" aria-pressed={tab==='all'} onClick={()=>setTab('all')}>All models</button>

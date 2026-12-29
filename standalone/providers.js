@@ -88,7 +88,7 @@ export async function listModels(connection){
  return [...new Set(ids)].sort((a,b)=>a.localeCompare(b));
 }
 
-export async function discoverDraftModels(form,existing){
+export async function discoverDraftModels(form,existing,withMetadata=false){
  const fixed=presets.find(p=>p.id===form.provider);if(!fixed)throw Error('Choose a provider.');
  const base=endpoint(fixed.base||form.base);
  const same=existing?.provider===form.provider&&existing.base===base;
@@ -99,7 +99,7 @@ export async function discoverDraftModels(form,existing){
   if(!headers||Array.isArray(headers)||typeof headers!=='object'||Object.entries(headers).some(([k,v])=>!/^[A-Za-z0-9-]+$/.test(k)||typeof v!=='string'||/[\r\n]/.test(v)||['authorization','x-api-key','host','content-length'].includes(k.toLowerCase())))throw Error('Invalid custom headers.');
  }
  const models=await discoverProviderModels({baseUrl:base,api:form.api,apiKey:key,headers},androidProviderFetch);
- return models.map(m=>m.id);
+ return withMetadata?models:models.filter(m=>!m.unavailable).map(m=>m.id);
 }
 
 export async function completeChat(connection,messages,signal,onUpdate){

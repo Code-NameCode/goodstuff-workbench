@@ -1,8 +1,11 @@
 const {contextBridge,ipcRenderer}=require('electron');
 contextBridge.exposeInMainWorld('workbenchDesktop',{
  synthesizeSpeech:text=>ipcRenderer.invoke('speech:synthesize',text),
+ stopSpeaking:()=>ipcRenderer.send('speech:stop'),
  ...(process.platform==='win32'?{speakText:text=>ipcRenderer.invoke('speech:read',text),stopSpeaking:()=>ipcRenderer.send('speech:stop')}:{}),
  saveMarkdown:(name,text)=>ipcRenderer.invoke('message:save-markdown',name,text),
+ saveInvoice:(name,bytes)=>ipcRenderer.invoke('solo-dev:save-invoice',name,bytes),
+ restartForProfileRestore:()=>ipcRenderer.invoke('profile-backup:restart'),
  customTitleBar: process.platform==='win32',
  mobileUrl:()=>ipcRenderer.invoke('mobile:url'),
  onPairPhone:fn=>{const cb=()=>fn();ipcRenderer.on('mobile:pair',cb);return()=>ipcRenderer.removeListener('mobile:pair',cb)},

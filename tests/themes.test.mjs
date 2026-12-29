@@ -13,5 +13,5 @@ test('custom themes persist, validate and apply colors and typography',()=>{
  assert(!validTheme({...custom,customFont:'bad"; color:red'}));
  assert(!validTheme({...custom,size:100}));
  storeThemes({active:'missing',custom:[{...custom,background:'invalid'}]},storage);
- assert.deepEqual(loadThemes(storage),{active:'midnight',custom:[]});
+ assert.deepEqual(loadThemes(storage),{active:'midnight',custom:[],appearance:{composerWidth:'medium',chatWidth:'medium'}});
 });

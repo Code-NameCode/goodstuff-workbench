@@ -7,6 +7,9 @@ export const themeFonts=[
  {name:'System',css:'system-ui, "Segoe UI", sans-serif'},
  {name:'Serif',css:'Georgia, "Times New Roman", serif'},
  {name:'Monospace',css:'Consolas, "Cascadia Code", monospace'},
+ {name:'Lato',css:'Lato, sans-serif'},
+ {name:'Source Serif',css:'"Source Serif", Georgia, serif'},
+ {name:'JetBrains Mono',css:'"JetBrains Mono", monospace'},
  {name:'Custom',css:''},
 ];
 const storageKey='wb-themes-v1';
@@ -23,8 +26,16 @@ export function loadThemes(storage=localStorage){
   const saved=JSON.parse(storage.getItem(storageKey)||'null');
   const custom=Array.isArray(saved?.custom)?saved.custom.filter(t=>validTheme(t)&&!themePresets.some(p=>p.id===t.id)):[];
   const active=[...themePresets,...custom].some(t=>t.id===saved?.active)?saved.active:'midnight';
-  return {active,custom};
- }catch{return {active:'midnight',custom:[]};}
+  return {active,custom,appearance:normalizeAppearance(saved?.appearance)};
+ }catch{return {active:'midnight',custom:[],appearance:normalizeAppearance()};}
+}
+export function normalizeAppearance(value={}){
+ const widths=['small','medium','wide'];
+ return {composerWidth:widths.includes(value?.composerWidth)?value.composerWidth:'medium',chatWidth:widths.includes(value?.chatWidth)?value.chatWidth:'medium',...(themeFonts.some(f=>f.name===value?.font&&f.name!=='Custom')?{font:value.font}:{}),...(Number.isInteger(value?.size)&&value.size>=12&&value.size<=22?{size:value.size}:{})};
+}
+export function applyAppearance(value,root=document.documentElement){
+ const a=normalizeAppearance(value),widths={small:'680px',medium:'940px',wide:'1440px'};
+ root.style.setProperty('--composer-width',widths[a.composerWidth]);root.style.setProperty('--chat-width',widths[a.chatWidth]);
 }
 export function storeThemes(value,storage=localStorage){storage.setItem(storageKey,JSON.stringify(value));}
 function mix(a,b,weight){

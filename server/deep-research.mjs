@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import {randomUUID,createHash} from 'node:crypto';
-import {researchModes,starterTemplate,templateVersion,renderResearchReport,researchDataSections} from './research-templates.mjs';
+import {researchModes,starterTemplate,templateVersion,renderResearchReport,researchDataSections,legacyExtendedMarkdown} from './research-templates.mjs';
 import {readPublicLink} from './web-reference.mjs';
 import {councilModelCall,councilErrorMessage} from './council.mjs';
 
@@ -55,7 +55,11 @@ export function createDeepResearch({data,findProject,providers,search,broadcast=
  let migrated=false;
  for(const mode of researchModes){
   const versions=templates[mode.id]||[];
-  if(!versions.some(v=>v.format==='goodstuff-v1')){
+  const old=versions[0];
+  const oldExtendedDefault=mode.id==='extended'&&old?.format==='goodstuff-v1'&&old.name==='Extended Research'&&old.markdown===legacyExtendedMarkdown&&JSON.stringify(old.sections)===JSON.stringify([
+   {id:'summary',title:'Executive summary',instruction:'Summarize the objective, conclusion and recommendation.'},{id:'budget',title:'Budget',instruction:''},{id:'workstreams',title:'Workstreams',instruction:'Group verified findings by workstream.'},{id:'risks',title:'Options and risks',instruction:'Identify supported options, risks and assumptions.'},{id:'sources',title:'Evidence and open questions',instruction:''},{id:'questions',title:'Open questions',instruction:''}
+  ]);
+  if(oldExtendedDefault||!versions.some(v=>v.format==='goodstuff-v1')){
    templates[mode.id]=[templateVersion(starterTemplate(mode.id)),...versions].slice(0,30);migrated=true;
   }
  }

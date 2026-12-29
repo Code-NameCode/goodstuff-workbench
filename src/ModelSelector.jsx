@@ -1,7 +1,10 @@
 import React,{useEffect,useRef,useState} from 'react';
 import {Check,ChevronDown,Search,Star} from 'lucide-react';
+import MobileDialog from './MobileDialog.jsx';
+import {useIsMobile} from './mobileViewport.js';
 
 export default function ModelSelector({agent,agents,model,models,changeAgent,changeModel,canChangeAgent,effort,onEffort,onConfigure}){
+ const mobile=useIsMobile();
  const [open,setOpen]=useState(false);
  const [query,setQuery]=useState('');
  const [filter,setFilter]=useState('all');
@@ -28,7 +31,7 @@ export default function ModelSelector({agent,agents,model,models,changeAgent,cha
  }
  useEffect(()=>{
   if(!open)return;
-  const outside=event=>{if(!root.current?.contains(event.target))setOpen(false);};
+  const outside=event=>{if(!root.current?.contains(event.target)&&!event.target.closest('.mobile-dialog-panel'))setOpen(false);};
   const escape=event=>{if(event.key==='Escape'){setOpen(false);trigger.current?.focus();}};
   document.addEventListener('pointerdown',outside);document.addEventListener('keydown',escape);
   return ()=>{document.removeEventListener('pointerdown',outside);document.removeEventListener('keydown',escape);};
@@ -38,10 +41,8 @@ export default function ModelSelector({agent,agents,model,models,changeAgent,cha
   else if(id)localStorage.removeItem('wb-model-favorite-tab-'+agent);
   changeModel(id);setOpen(false);if(id!=='__custom')trigger.current?.focus();
  }
- return <div className="composer-picker model-picker runtime-picker" ref={root}>
-  <button ref={trigger} className="picker-trigger" aria-label="Model and agent" aria-haspopup="dialog" aria-expanded={open} title={label} onClick={()=>{setQuery('');setFilter((model&&favorites.includes(key(model)))||(localStorage.getItem('wb-model-favorite-tab-'+agent)==='true'&&favorites.some(item=>item.startsWith(agent+':')))?'favorites':'all');setOpen(value=>!value);}}><span>{label}</span>{agent==='codex'&&effort&&<span className="effort-indicator">{effort}</span>}<ChevronDown size={12}/></button>
-  {open&&<div className="model-dialog" role="dialog" aria-label="Choose agent and model">
-   <div className="model-search"><Search size={15}/><input autoFocus aria-label="Search models" placeholder="Search models" value={query} onChange={event=>setQuery(event.target.value)}/><select aria-label="Agent runtime" disabled={!canChangeAgent} value={agent} onChange={event=>{changeAgent(event.target.value);setFilter('all');}}>{agents.map(item=><option key={item.id} value={item.id}>{item.name}{item.installed?'':' (unavailable)'}</option>)}</select></div>
+ const contents=<>
+   <div className="model-search"><Search size={15}/><input autoFocus={!mobile} aria-label="Search models" placeholder="Search models" value={query} onChange={event=>setQuery(event.target.value)}/><select aria-label="Agent runtime" disabled={!canChangeAgent} value={agent} onChange={event=>{changeAgent(event.target.value);setFilter('all');}}>{agents.map(item=><option key={item.id} value={item.id}>{item.name}{item.installed?'':' (unavailable)'}</option>)}</select></div>
    <div className="model-browser">
     <nav aria-label="Model filters"><button aria-pressed={filter==='all'} onClick={()=>setFilter('all')}>All models</button><button aria-pressed={filter==='favorites'} onClick={()=>setFilter('favorites')}><Star size={12}/>Favorites</button>{providers.map(name=><button key={name} aria-pressed={filter===name} title={name} onClick={()=>setFilter(name)}>{name}</button>)}</nav>
     <div className="model-results" aria-label="Models">
@@ -54,6 +55,9 @@ export default function ModelSelector({agent,agents,model,models,changeAgent,cha
     </div>
    </div>
    <div className="model-footer">{agent==='pi'?<button className="text-btn" onClick={()=>{setOpen(false);onConfigure?.();}}>Configure providers</button>:<button className="text-btn" onClick={()=>pick('__custom')}>Enter model ID</button>}{['codex','pi'].includes(agent)&&<label>Effort <select value={effort} onChange={event=>onEffort(event.target.value)}><option value="">Default</option><option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option><option value="xhigh">Extra high</option></select></label>}</div>
-  </div>}
+ </>;
+ return <div className="composer-picker model-picker runtime-picker" ref={root}>
+  <button ref={trigger} className="picker-trigger" aria-label="Model and agent" aria-haspopup="dialog" aria-expanded={open} title={label} onPointerDown={e=>{if(mobile&&document.activeElement?.matches('textarea'))e.preventDefault();}} onClick={()=>{if(mobile)trigger.current?.focus({preventScroll:true});setQuery('');setFilter((model&&favorites.includes(key(model)))||(localStorage.getItem('wb-model-favorite-tab-'+agent)==='true'&&favorites.some(item=>item.startsWith(agent+':')))?'favorites':'all');setOpen(value=>!value);}}><span>{label}</span>{agent==='codex'&&effort&&<span className="effort-indicator">{effort}</span>}<ChevronDown size={12}/></button>
+  {open&&(mobile?<MobileDialog title="Choose agent and model" onClose={()=>setOpen(false)}>{contents}</MobileDialog>:<div className="model-dialog" role="dialog" aria-label="Choose agent and model">{contents}</div>)}
  </div>;
 }

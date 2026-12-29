@@ -1,4 +1,6 @@
 import React,{useEffect,useLayoutEffect,useRef,useState} from 'react';
+import {useMobileSurface} from '../src/mobileViewport.js';
+import {attachmentTypes} from '../src/uploads.js';
 import {createRoot} from 'react-dom/client';
 import {ArrowLeft,ArrowUp,BookOpen,ChevronDown,ChevronRight,Download,FileText,FolderOpen,Lock,Menu,MessageSquare,Palette,PanelLeft,PanelRight,Pin,PinOff,Plus,Settings2,Square,Upload,X} from 'lucide-react';
 import {marked} from 'marked';
@@ -30,11 +32,13 @@ import {Bot} from 'lucide-react';
 import CustomAgentsWorkspace from '../src/CustomAgentsWorkspace.jsx';
 import {localCustomAgents} from './custom-agents.js';
 import {MobileAttachMenu,MobileShortcuts} from '../src/MobileComposerControls.jsx';
-import LocalLibrary from './LocalLibrary.jsx';
+import LocalLibrary,{readLocalLibrary} from './LocalLibrary.jsx';
+import ProfileBackupSettings from '../src/ProfileBackupSettings.jsx';
 
 const chatKey='wb-standalone-chats';
 const projectKey='wb-standalone-projects';
 const fileKey='wb-standalone-files';
+const standaloneAttachmentTypes=attachmentTypes.split(',').filter(ext=>!['.mp3','.wav','.mp4','.webm'].includes(ext)).join(',');
 const skillLibrary=createLocalSkills();
 const suggestions=[
  ['Plan a task','Help me turn this task into an implementation plan: '],
@@ -81,6 +85,7 @@ function ConnectionVault({hasVault,locked,onUnlock,onCreate,onLock,onReset,busy}
 }
 
 function App(){
+ useMobileSurface();
  useEffect(finishStartup,[]);
  const themeSettings=useThemes();
  const [connections,setConnections]=useState([]),[selectedId,select]=useState('');
@@ -126,6 +131,7 @@ function App(){
  useEffect(()=>{
   if(!navigator.userAgent.includes('GoodstuffAndroid'))return;
   window.goodstuffBack=()=>{
+   if(!window.dispatchEvent(new Event('goodstuff-modal-back',{cancelable:true})))return true;
    if(menuOpen){setMenuOpen(false);return true;}
    if(drawer){setDrawer('');return true;}
    if(view!=='chat'){setView('chat');setError('');return true;}
@@ -216,17 +222,18 @@ function App(){
  async function attachFiles(files){
   if(pending||readingAttachments||!files.length)return;
   const scope=attachmentScope.current;
-  const supported=/\.(?:txt|md|markdown|html?|css|js|ts|json|csv|py|svg|png|jpe?g|gif|webp)$/i;
-  if(files.some(f=>!supported.test(f.name))||attachments.length+files.length>12||
-   [...attachments,...files].reduce((n,f)=>n+f.size,0)>500000){setError('Attach up to 12 text or image files totaling 500 KB on this device.');return;}
+  const supported=/\.(?:txt|md|markdown|html?|css|js|ts|json|csv|py|svg|png|jpe?g|gif|webp|pdf|docx|xlsx)$/i;
+  if(files.some(f=>!supported.test(f.name)||f.size>10000000)||attachments.length+files.length>12){setError('Attach up to 12 supported files, each up to 10 MB.');return;}
   setReadingAttachments(true);
   try{const added=await Promise.all(files.map(async f=>{
    const ext=f.name.split('.').at(-1).toLowerCase(),mime=({png:'image/png',jpg:'image/jpeg',jpeg:'image/jpeg',gif:'image/gif',webp:'image/webp'})[ext];
    if(mime){const [upload]=await readUploads([f]);return {name:f.name,size:f.size,image:{type:'image',mimeType:mime,data:upload.data}};}
-   return {name:f.name,size:f.size,content:await f.text()};
+   const content=await (await import('./readDocument.js')).readDocument(f);
+   return {name:f.name,size:new TextEncoder().encode(content).length,content};
   }));
+   if([...attachments,...added].reduce((n,f)=>n+f.size,0)>500000){setError('Attachments must total 500 KB after text extraction and photo preparation.');return;}
    if(scope===attachmentScope.current){setAttachments(current=>[...current,...added]);setError('');}
-  }catch{if(scope===attachmentScope.current)setError('Could not read the attachment.');}
+  }catch(error){if(scope===attachmentScope.current)setError(error.message||'Could not read the attachment.');}
   finally{if(scope===attachmentScope.current)setReadingAttachments(false);}
  }
  async function send(event,launch=null){
@@ -281,16 +288,17 @@ function App(){
     <button type="button" className="button" disabled={!!pending} onClick={()=>navigate('custom-agents')}><Bot size={17}/> Custom Agents</button>
     <button type="button" className="button" disabled={!!pending} onClick={()=>navigate('library')}><BookOpen size={17}/> Library</button>
     <button type="button" className="button" disabled={!!pending} onClick={()=>{setError('');setView('skills');}}><BookOpen size={17}/> Skills</button>
+    <button type="button" className="button" disabled={!!pending} onClick={()=>navigate('backup')}><Download size={17}/> Backup</button>
     <button type="button" className="button appearance-nav" aria-label="Appearance" disabled={!!pending} onClick={()=>{setError('');setView('appearance');}}><Palette size={17}/> <span>Appearance</span></button>
    </>}</nav>
    <button type="button" className="button secondary mobile-menu-toggle" aria-label={menuOpen?'Close menu':'Open menu'} aria-expanded={menuOpen} aria-controls="mobile-workbench-menu" onClick={()=>setMenuOpen(open=>!open)}>{menuOpen?<X size={20}/>:<Menu size={20}/>} <span>Menu</span></button>
    {menuOpen&&<><button className="menu-backdrop" type="button" aria-label="Close menu" onClick={()=>setMenuOpen(false)}/>
     <nav id="mobile-workbench-menu" className="mobile-menu" aria-label="Workbench menu">
-     {[[ 'chat','Chat',MessageSquare],['projects','Projects',FolderOpen],...(window.GoodstuffDevice?[['desktop','Connect desktop',PanelRight]]:[]),['providers','Providers',Settings2],['connectors','Connectors',Settings2],['custom-agents','Custom Agents',Bot],['library','Library',BookOpen],['skills','Skills',BookOpen],['appearance','Appearance',Palette]].map(([id,label,Icon])=><button type="button" key={id} className="button" aria-current={view===id?'page':undefined} disabled={!!pending&&id!=='chat'} onClick={()=>id==='projects'?(setMenuOpen(false),setView('chat'),setDrawer('chats')):navigate(id)}><Icon size={19} aria-hidden="true"/>{label}</button>)}
+     {[[ 'chat','Chat',MessageSquare],['projects','Projects',FolderOpen],...(window.GoodstuffDevice?[['desktop','Connect desktop',PanelRight]]:[]),['providers','Providers',Settings2],['connectors','Connectors',Settings2],['custom-agents','Custom Agents',Bot],['library','Library',BookOpen],['skills','Skills',BookOpen],['appearance','Appearance',Palette],['backup','Backup',Download]].map(([id,label,Icon])=><button type="button" key={id} className="button" aria-current={view===id?'page':undefined} disabled={!!pending&&id!=='chat'} onClick={()=>id==='projects'?(setMenuOpen(false),setView('chat'),setDrawer('chats')):navigate(id)}><Icon size={19} aria-hidden="true"/>{label}</button>)}
     </nav></>}
    {installEvent&&<button type="button" className="button secondary install" onClick={async()=>{await installEvent.prompt();setInstallEvent(null);}}><Download size={16}/> Install</button>}
   </header>
-  {view==='library'?<main className="settings-page"><LocalLibrary onUse={content=>{backToChat();setDraft(content);requestAnimationFrame(()=>composer.current?.focus());}}/></main>:view==='custom-agents'?<main className="settings-page">{error&&<p role="alert" className="error">{error}</p>}<CustomAgentsWorkspace api={customAgents.api} projects={projects} projectId={projectId} fail={e=>setError(e.message)} onRun={async(id,prompt,scope)=>{const agent=customAgents.get(id);if(!agent)throw Error('Agent not found');chooseProject(scope);newChat();backToChat();setLaunchRequest({agent,prompt});}}/></main>:view==='desktop'?<main className="settings-page"><section className="direct-settings"><h1>Connect to desktop</h1><p>Connect both devices to the same Tailscale network. On the laptop, choose Pair a phone and scan its QR code once.</p><PairScanner onFound={value=>window.GoodstuffDevice?.connect(value)}/><p>After pairing, this app opens the full desktop workspace automatically. Android Back returns to local chats.</p><form className="connection-form" onSubmit={event=>{event.preventDefault();setError('');window.GoodstuffDevice?.connect(desktopAddress.trim());}}><label>Pairing link (manual fallback)<input type="url" required placeholder="https://computer.tailnet.ts.net:8443/#pair=…" value={desktopAddress} onChange={event=>setDesktopAddress(event.target.value)}/></label><button type="submit" className="button secondary">Pair with link</button></form>{error&&<p role="alert" className="error">{error}</p>}</section></main>:view==='skills'?<main className="settings-page">
+  {view==='backup'?<main className="settings-page"><ProfileBackupSettings local/></main>:view==='library'?<main className="settings-page"><LocalLibrary onUse={content=>{backToChat();setDraft(content);requestAnimationFrame(()=>composer.current?.focus());}}/></main>:view==='custom-agents'?<main className="settings-page">{error&&<p role="alert" className="error">{error}</p>}<CustomAgentsWorkspace api={customAgents.api} projects={projects} projectId={projectId} fail={e=>setError(e.message)} onRun={async(id,prompt,scope)=>{const agent=customAgents.get(id);if(!agent)throw Error('Agent not found');chooseProject(scope);newChat();backToChat();setLaunchRequest({agent,prompt});}}/></main>:view==='desktop'?<main className="settings-page"><section className="direct-settings"><h1>Connect to desktop</h1><p>Connect both devices to the same Tailscale network. On the laptop, choose Pair a phone and scan its QR code once.</p><PairScanner onFound={value=>window.GoodstuffDevice?.connect(value)}/><p>After pairing, this app opens the full desktop workspace automatically. Android Back returns to local chats.</p><form className="connection-form" onSubmit={event=>{event.preventDefault();setError('');window.GoodstuffDevice?.connect(desktopAddress.trim());}}><label>Pairing link (manual fallback)<input type="url" required placeholder="https://computer.tailnet.ts.net:8443/#pair=…" value={desktopAddress} onChange={event=>setDesktopAddress(event.target.value)}/></label><button type="submit" className="button secondary">Pair with link</button></form>{error&&<p role="alert" className="error">{error}</p>}</section></main>:view==='skills'?<main className="settings-page">
    {error&&<p role="alert" className="error">{error}</p>}
    <SkillsSettings api={skillLibrary.api} fail={e=>setError(e.message)} onUse={()=>{setView('chat');setDraft('/skill ');requestAnimationFrame(()=>composer.current?.focus());}}/>
   </main>:view==='appearance'?<main className="settings-page">
@@ -331,7 +339,7 @@ function App(){
        <AssistantReply message={message}/>
       </>}</article>)}
      {pending&&<><article className="user" data-chat-turn data-chat-label={pending.slice(0,100)}><UserMessage text={pending} at={pendingAt.current}/></article><article className="assistant"><span>Assistant</span><AssistantReply message={partial||{}} streaming/><p className="agent-running" role="status"><AgentSpinner/>Working…</p></article></>}
-     {!chat&&!pending&&<div className="welcome"><img src="./icon.svg" width="74" height="74" alt=""/><h1>What are we working on?</h1>
+     {!chat&&!pending&&<div className="welcome"><img src="./brand-mark.svg" width="74" height="74" alt=""/><h1>What are we working on?</h1>
       {locked?<button type="button" className="button primary" onClick={openProviders}><Lock size={16}/> Unlock connections</button>:!selected?<button type="button" className="button primary" onClick={openProviders}>Connect a provider</button>:null}
      </div>}
     </ChatHistory>
@@ -344,9 +352,9 @@ function App(){
       <textarea ref={composer} rows={3} maxLength={32000} aria-label="Message" placeholder="Ask a question or describe a task…" value={draft} onChange={event=>setDraft(event.target.value)} disabled={!!pending}
        onKeyDown={event=>{if(event.key==='Enter'&&(event.ctrlKey||event.metaKey)&&!event.nativeEvent.isComposing){event.preventDefault();event.currentTarget.form.requestSubmit();}}}/>
       <div className="composer-bar">
-       <input hidden ref={attachmentInput} type="file" multiple accept=".txt,.md,.markdown,.html,.htm,.css,.js,.ts,.json,.csv,.py,.svg,.png,.jpg,.jpeg,.gif,.webp" onChange={e=>{void attachFiles(Array.from(e.target.files||[]));e.target.value='';}}/>
+       <input hidden ref={attachmentInput} type="file" multiple accept={standaloneAttachmentTypes} onChange={e=>{void attachFiles(Array.from(e.target.files||[]));e.target.value='';}}/>
        <span className="mobile-desktop-attach"><button type="button" className="button secondary" disabled={!!pending} onClick={()=>attachmentInput.current?.click()}><Upload size={16}/> Attach</button></span>
-       <MobileAttachMenu photoLimit={400000} onError={e=>setError(e.message)} accept=".txt,.md,.markdown,.html,.htm,.css,.js,.ts,.json,.csv,.py,.svg,.png,.jpg,.jpeg,.gif,.webp" disabled={!!pending} onFiles={files=>void attachFiles(files)} onProject={()=>{backToChat();setDrawer('chats');}} onConnections={()=>navigate('connectors')}/>
+       <MobileAttachMenu photoLimit={400000} onError={e=>setError(e.message)} accept={standaloneAttachmentTypes} disabled={!!pending||readingAttachments} onFiles={files=>void attachFiles(files)} onProject={()=>{backToChat();setDrawer('chats');}} onConnections={()=>navigate('connectors')} sections={[['saved','Saved items']]} loadItems={async view=>view.kind==='skills'?skillLibrary.all().filter(s=>s.enabled):readLocalLibrary()} onSelect={async(view,item)=>{const text=view.kind==='skills'?'/'+item.name+' ':item.content;setDraft(current=>current+(current&&!/\s$/.test(current)?' ':'')+text);}}/>
        {selected?<ModelPicker providers={providers} selected={selected} disabled={!!pending} onChoose={chooseModel}/>:<button className="button secondary" type="button" onClick={openProviders}>{locked&&chat?'Unlock connections':'Providers'}</button>}
        {selected&&!selected.model&&<button type="button" className="button secondary" onClick={openProviders}>Choose a model</button>}
        {pending?<button type="button" className="button primary icon" aria-label="Stop request" onClick={()=>controller.current?.abort()}><Square size={17}/></button>:<button type="submit" className="button primary icon" aria-label="Send message" disabled={!selected?.model||!draft.trim()||readingAttachments}><ArrowUp size={19}/></button>}

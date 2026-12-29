@@ -1,0 +1,15 @@
+.solo-toggle {display:flex!important;align-items:center;gap:.65rem;margin-top:1.25rem}
+.solo-toggle input {width:auto!important;accent-color:var(--accent)}
+.solo-dev form {display:grid;gap:1rem;max-width:680px}
+.solo-dev label {display:grid;gap:.35rem}
+.solo-dev input,.solo-dev select {min-width:0;width:100%}
+.solo-tabs,.solo-actions {display:flex;flex-wrap:wrap;gap:.5rem}
+.solo-tabs {margin:1rem 0 1.5rem;border-bottom:1px solid var(--border);padding-bottom:.6rem}
+.solo-tabs button[aria-current=page] {background:var(--surface-hover);font-weight:600}
+.solo-form {padding:1rem;border:1px solid var(--border);border-radius:12px;margin:1rem 0}
+.solo-line {display:grid;grid-template-columns:2fr 1fr 1fr auto;gap:.5rem;align-items:end}
+.solo-record {justify-content:space-between;flex-wrap:wrap}
+@media(max-width:600px){.solo-line{grid-template-columns:1fr 1fr}.solo-line label:first-child{grid-column:1/-1}.solo-actions button,.solo-tabs button{min-height:44px}}
+.solo-logo-preview{display:block;max-width:180px;max-height:90px;object-fit:contain;background:white;border:1px solid var(--border,#777);border-radius:6px;padding:6px}
+.solo-hosting .solo-form{margin:12px 0}
+.solo-hosting button[aria-current="page"]{border-color:var(--accent,#7799ff)}

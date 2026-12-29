@@ -2,7 +2,7 @@ import React,{useEffect,useState} from 'react';
 import {themeFonts,themePresets,validTheme} from './themes.js';
 import './theme-settings.css';
 
-export default function ThemeSettings({themes,active,preview,select,save,remove,fail}){
+export default function ThemeSettings({themes,active,preview,select,save,remove,fail,appearance={},setAppearance,reset}){
  const [draft,setDraft]=useState(null),[error,setError]=useState('');
  useEffect(()=>()=>preview(null),[preview]);
  function edit(theme){setDraft({...theme});preview(theme);setError('');}
@@ -18,6 +18,13 @@ export default function ThemeSettings({themes,active,preview,select,save,remove,
  }
  return <section className="theme-settings"><h2>Appearance</h2>
   <p className="sub">Choose a theme or create one with your own colors and typography.</p>
+  <div className="appearance-controls">
+   <label>Reading font<select value={appearance.font||''} onChange={e=>setAppearance({font:e.target.value})}><option value="">Use theme font</option>{themeFonts.filter(f=>f.name!=='Custom').map(f=><option key={f.name} value={f.name}>{f.name}</option>)}</select></label>
+   <div className="font-samples">{themeFonts.filter(f=>!['Custom','System'].includes(f.name)).map(f=><button type="button" key={f.name} aria-pressed={appearance.font===f.name} style={{fontFamily:f.css}} onClick={()=>setAppearance({font:f.name})}><b>{f.name}</b><span>The quick brown fox · 012345</span></button>)}</div>
+   <label>Text size · {appearance.size||themes.find(t=>t.id===active)?.size||14}px<input type="range" min="12" max="22" value={appearance.size||themes.find(t=>t.id===active)?.size||14} onChange={e=>setAppearance({size:Number(e.target.value)})}/></label>
+   {['composer','chat'].map(kind=><fieldset key={kind}><legend>{kind==='composer'?'Composer width':'Chat width'}</legend><div className="width-options">{['small','medium','wide'].map(width=><button type="button" key={width} aria-pressed={appearance[kind+'Width']===width} onClick={()=>setAppearance({[kind+'Width']:width})}>{width[0].toUpperCase()+width.slice(1)}</button>)}</div></fieldset>)}
+   <button type="button" className="secondary" onClick={()=>{reset();cancel();}}>Reset to default</button>
+  </div>
   <div className="theme-list">{themes.map(theme=><div className="theme-row" key={theme.id}>
    <button type="button" className="theme-choice" aria-pressed={active===theme.id} onClick={()=>{try{select(theme.id);cancel();}catch(e){fail(e);}}}>
     <span className="theme-swatch" style={{background:theme.background,borderColor:theme.accent}}><i style={{background:theme.accent}}/></span>

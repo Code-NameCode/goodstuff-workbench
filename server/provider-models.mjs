@@ -42,17 +42,18 @@ export async function discoverProviderModels({baseUrl:raw,api='openai-completion
  }
  const seen=new Set();
  const models=rows.flatMap(m=>{
-  if(!m||m.type&& !['chat','text','language'].includes(m.type))return [];
+  const mistral=new URL(base).hostname==='api.mistral.ai';
+  if(!m||m.type&& !['chat','text','language'].includes(m.type)&&!(mistral&&['base','fine-tuned'].includes(m.type)))return [];
   if(m.supportedGenerationMethods&&!m.supportedGenerationMethods.includes('generateContent'))return [];
   const id=String(m.id||m.name||'').replace(/^models\//,'');
   if(!validModelId(id)||seen.has(id))return [];
   seen.add(id);
-  const context=Number(m.limit?.context||m.inputTokenLimit||m.context_window||128000);
+  const context=Number(m.limit?.context||m.inputTokenLimit||m.context_window||(mistral&&m.max_context_length)||128000);
   const output=Number(m.limit?.output||m.outputTokenLimit||8192);
   const contextWindow=Number.isSafeInteger(context)&&context>0&&context<=10000000?context:128000;
   const maxTokens=Number.isSafeInteger(output)&&output>0?Math.min(output,contextWindow):Math.min(8192,contextWindow);
-  return [{id,name:String(m.display_name||m.displayName||m.name||id).slice(0,180),contextWindow,maxTokens,
-   reasoning:!!(m.capabilities?.reasoning?.supported||m.reasoning||m.thinking)}];
+  return [{id,name:String(m.display_name||m.displayName||m.name||id).slice(0,180),...(mistral&&m.capabilities?.completion_chat===false?{unavailable:true}:{}),contextWindow,maxTokens,
+   reasoning:!!(m.capabilities?.reasoning?.supported||m.capabilities?.reasoning===true||m.reasoning||m.thinking)}];
  }).sort((a,b)=>a.id.localeCompare(b.id));
  if(models.length>maxProviderModels)throw Error('The provider returned more than '+maxProviderModels+' chat models.');
  return models;

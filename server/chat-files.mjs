@@ -47,6 +47,19 @@ export function createChatFiles(data){
    return saved;
   }catch(error){for(const file of saved)fs.unlinkSync(payload(session,file));throw error;}
  }
+ function saveLibraryFiles(session,items,at){
+  if(items.length>24||items.reduce((n,item)=>n+item.bytes.length,0)>24_000_000)throw Error('Saved Library attachments exceed 24 MB');
+  const prepared=items.map(({name,bytes})=>{
+   name=path.basename(String(name).replaceAll('\\','/')).slice(0,240);
+   const format=formats.get(path.extname(name).toLowerCase());
+   if(!format||bytes.length>maxFile)throw Error('Library file is unsupported or too large');
+   return {file:{id:randomUUID(),name,format,kind:'upload',at,size:bytes.length},bytes};
+  });
+  if(prepared.length)fs.mkdirSync(directory(session),{recursive:true});
+  const saved=[];
+  try{for(const {file,bytes} of prepared){fs.writeFileSync(payload(session,file),bytes,{flag:'wx'});saved.push(file);}return saved;}
+  catch(error){for(const file of saved)fs.unlinkSync(payload(session,file));throw error;}
+ }
  function saveCapture(session,bytes,at){
   if(!Buffer.isBuffer(bytes)||bytes.length>maxFile||bytes.subarray(0,8).toString('hex')!=='89504e470d0a1a0a')throw Error('The screenshot is invalid or exceeds 10 MB.');
   const file={id:randomUUID(),name:'Page screenshot.png',format:'image',kind:'capture',at,size:bytes.length};
@@ -111,5 +124,5 @@ export function createChatFiles(data){
   if(!regular(target)||fs.statSync(target).size>maxFile)throw Error('This file is unavailable or too large');
   return {file,target,mime:mime[path.extname(file.name).toLowerCase()]||'text/plain; charset=utf-8'};
  }
- return {saveUploads,saveCapture,saveGeneratedImage,collect,expire,remove,open,generatedDirectory,payload};
+ return {saveLibraryFiles,saveUploads,saveCapture,saveGeneratedImage,collect,expire,remove,open,generatedDirectory,payload};
 }

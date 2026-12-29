@@ -14,11 +14,13 @@ try{
  await page.getByRole('button',{name:'Open settings'}).click();
  await page.getByRole('button',{name:'Providers',exact:true}).click();
  await page.getByRole('button',{name:'Add provider'}).click();
- await page.getByLabel('Preset').selectOption('opencode-go');
- await page.getByText('650 models found.').waitFor();
+ await page.locator('.provider-preset-card').filter({hasText:'OpenCode Go'}).click();
  await page.getByLabel('API key').fill('fixture-secret');
+ await page.getByRole('button',{name:'Continue to models'}).click();
+ await page.getByText('650 models found.').waitFor();
+ await page.getByRole('button',{name:'Select all models'}).click();
  await page.getByRole('button',{name:'Save provider'}).click();
- await page.getByText('Provider saved with 650 models.').waitFor();
+ await page.getByText('Provider saved.').waitFor();
  await app.close();app=await launch();page=await app.firstWindow();
  await page.locator('#startup-splash').waitFor({state:'hidden',timeout:20000});
  const result=await page.evaluate(async()=>({catalog:await (await fetch('/api/providers')).json(),models:await (await fetch('/api/composer/models?agent=pi')).json()}));

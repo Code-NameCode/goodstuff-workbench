@@ -1,6 +1,7 @@
 package za.co.goodstuff.work;
 
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
 import android.content.pm.PackageManager;
@@ -9,6 +10,7 @@ import android.net.Uri;
 import android.os.Bundle;
 import android.os.Build;
 import android.view.WindowInsets;
+import android.view.WindowInsetsAnimation;
 import android.widget.FrameLayout;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebResourceResponse;
@@ -38,9 +40,12 @@ public final class MainActivity extends Activity {
     private WebView web;
     private String desktopHost;
     private PermissionRequest cameraRequest;
+    private AlertDialog exitPairDialog;
     private ValueCallback<Uri[]> fileCallback;
     private Uri captureUri;
-    private static final int FILE_PICK=51, PHOTO_CAPTURE=52;
+    private static final int FILE_PICK=51, PHOTO_CAPTURE=52, INVOICE_SAVE=53, BACKUP_SAVE=54;
+    private byte[] pendingInvoice;
+    private String pendingBackupUrl;
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
@@ -50,11 +55,31 @@ public final class MainActivity extends Activity {
         root.setBackgroundColor(0xff101412);
         if (Build.VERSION.SDK_INT >= 30) {
             getWindow().setDecorFitsSystemWindows(false);
+            final boolean[] imeAnimating = {false};
             root.setOnApplyWindowInsetsListener((view, insets) -> {
                 android.graphics.Insets bars = insets.getInsets(WindowInsets.Type.systemBars()
-                        | WindowInsets.Type.displayCutout() | WindowInsets.Type.ime());
-                view.setPadding(bars.left, bars.top, bars.right, bars.bottom);
-                return WindowInsets.CONSUMED;
+                        | WindowInsets.Type.displayCutout() | (imeAnimating[0] ? 0 : WindowInsets.Type.ime()));
+                if (!imeAnimating[0]) view.setPadding(bars.left, bars.top, bars.right, bars.bottom);
+                if (!imeAnimating[0]) sendImeOverlap(insets);
+                return insets;
+            });
+            root.setWindowInsetsAnimationCallback(new WindowInsetsAnimation.Callback(WindowInsetsAnimation.Callback.DISPATCH_MODE_CONTINUE_ON_SUBTREE) {
+                @Override public void onPrepare(WindowInsetsAnimation animation) {
+                    if ((animation.getTypeMask() & WindowInsets.Type.ime()) != 0) imeAnimating[0] = true;
+                }
+                @Override public WindowInsets onProgress(WindowInsets insets, java.util.List<WindowInsetsAnimation> running) {
+                    sendImeOverlap(insets);
+                    android.graphics.Insets bars = insets.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout() | WindowInsets.Type.ime());
+                    if (root.getPaddingLeft()!=bars.left || root.getPaddingTop()!=bars.top || root.getPaddingRight()!=bars.right || root.getPaddingBottom()!=bars.bottom)
+                        root.setPadding(bars.left,bars.top,bars.right,bars.bottom);
+                    return insets;
+                }
+                @Override public void onEnd(WindowInsetsAnimation animation) {
+                    if ((animation.getTypeMask() & WindowInsets.Type.ime()) != 0) {
+                        imeAnimating[0] = false;
+                        root.requestApplyInsets();
+                    }
+                }
             });
         }
         root.addView(web, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
@@ -77,8 +102,7 @@ public final class MainActivity extends Activity {
                     if(checkSelfPermission(Manifest.permission.CAMERA)!=PackageManager.PERMISSION_GRANTED)
                         requestPermissions(new String[]{Manifest.permission.CAMERA},42);
                     else launchCapture();
-                }else try{startActivityForResult(params.createIntent(),FILE_PICK);}
-                catch(ActivityNotFoundException error){finishFile(null);}
+                }else launchFilePicker(params);
                 return true;
             }
             @Override public void onPermissionRequest(PermissionRequest request) {
@@ -101,7 +125,7 @@ public final class MainActivity extends Activity {
                 String asset = path.equals("/") ? "index.html" : path.substring(1);
                 try {
                     InputStream stream = getAssets().open(asset);
-                    String mime = asset.endsWith(".js") ? "text/javascript" : asset.endsWith(".css") ? "text/css" : asset.endsWith(".html") ? "text/html" : asset.endsWith(".svg") ? "image/svg+xml" : asset.endsWith(".png") ? "image/png" : asset.endsWith(".webmanifest") ? "application/manifest+json" : "application/octet-stream";
+                    String mime = asset.endsWith(".js") || asset.endsWith(".mjs") ? "text/javascript" : asset.endsWith(".css") ? "text/css" : asset.endsWith(".html") ? "text/html" : asset.endsWith(".svg") ? "image/svg+xml" : asset.endsWith(".png") ? "image/png" : asset.endsWith(".webmanifest") ? "application/manifest+json" : "application/octet-stream";
                     Map<String,String> headers = new HashMap<>();
                     headers.put("X-Content-Type-Options", "nosniff");
                     headers.put("Cache-Control", "no-store");
@@ -123,9 +147,34 @@ public final class MainActivity extends Activity {
         if(saved!=null){desktopHost=Uri.parse(saved).getHost();web.loadUrl(saved);}else web.loadUrl(HOME);
     }
 
+    private void sendImeOverlap(WindowInsets insets) {
+        if (Build.VERSION.SDK_INT < 30 || web == null) return;
+        int ime = insets.getInsets(WindowInsets.Type.ime()).bottom;
+        int bars = insets.getInsets(WindowInsets.Type.systemBars()).bottom;
+        float overlap = Math.max(0, ime - bars) / getResources().getDisplayMetrics().density;
+        web.evaluateJavascript("window.goodstuffImeInsets&&window.goodstuffImeInsets(" + overlap + ")", null);
+    }
+
     private void finishFile(Uri[] result) {
         if(fileCallback!=null){fileCallback.onReceiveValue(result);fileCallback=null;}
         captureUri=null;
+    }
+    private void launchFilePicker(WebChromeClient.FileChooserParams params) {
+        String[] types=params.getAcceptTypes();
+        boolean photos=types!=null && types.length>0;
+        if (photos) for (String type:types) {
+            if (type==null || !type.trim().toLowerCase(java.util.Locale.ROOT).startsWith("image/")) { photos=false; break; }
+        }
+        boolean multiple=params.getMode()==WebChromeClient.FileChooserParams.MODE_OPEN_MULTIPLE;
+        if (photos) {
+            Intent images=new Intent(Intent.ACTION_GET_CONTENT).setType("image/*").addCategory(Intent.CATEGORY_OPENABLE);
+            images.putExtra(Intent.EXTRA_ALLOW_MULTIPLE,multiple);
+            try { startActivityForResult(images,FILE_PICK); return; } catch (ActivityNotFoundException ignored) { }
+        }
+        Intent documents=new Intent(Intent.ACTION_OPEN_DOCUMENT).setType(photos?"image/*":"*")
+                .addCategory(Intent.CATEGORY_OPENABLE).putExtra(Intent.EXTRA_ALLOW_MULTIPLE,multiple);
+        try { startActivityForResult(documents,FILE_PICK); }
+        catch (ActivityNotFoundException error) { finishFile(null); }
     }
     private void launchCapture() {
         try{
@@ -139,6 +188,36 @@ public final class MainActivity extends Activity {
     }
     @Override protected void onActivityResult(int requestCode,int resultCode,Intent data) {
         super.onActivityResult(requestCode,resultCode,data);
+        if(requestCode==BACKUP_SAVE){
+            String address=pendingBackupUrl;pendingBackupUrl=null;
+            if(resultCode==RESULT_OK&&data!=null&&data.getData()!=null&&address!=null){
+                Uri destination=data.getData();
+                String cookie=android.webkit.CookieManager.getInstance().getCookie(address);
+                new Thread(()->{
+                    try{
+                        HttpsURLConnection connection=(HttpsURLConnection)new URL(address).openConnection();
+                        connection.setInstanceFollowRedirects(false);
+                        if(cookie!=null)connection.setRequestProperty("Cookie",cookie);
+                        connection.setConnectTimeout(20000);connection.setReadTimeout(120000);
+                        try(InputStream input=connection.getInputStream();OutputStream output=getContentResolver().openOutputStream(destination)){
+                            if(output==null)throw new java.io.IOException("Cannot open destination");
+                            byte[] buffer=new byte[65536];int count;
+                            while((count=input.read(buffer))!=-1)output.write(buffer,0,count);
+                        }finally{connection.disconnect();}
+                    }catch(Exception failure){runOnUiThread(()->android.widget.Toast.makeText(this,"Could not save backup",android.widget.Toast.LENGTH_LONG).show());}
+                }).start();
+            }
+            return;
+        }
+        if(requestCode==INVOICE_SAVE){
+            byte[] bytes=pendingInvoice;pendingInvoice=null;
+            if(resultCode==RESULT_OK&&data!=null&&data.getData()!=null&&bytes!=null){
+                try(OutputStream output=getContentResolver().openOutputStream(data.getData())){
+                    if(output!=null)output.write(bytes);
+                }catch(Exception failure){android.widget.Toast.makeText(this,"Could not save invoice",android.widget.Toast.LENGTH_LONG).show();}
+            }
+            return;
+        }
         if(requestCode==PHOTO_CAPTURE){finishFile(resultCode==RESULT_OK&&captureUri!=null?new Uri[]{captureUri}:null);return;}
         if(requestCode==FILE_PICK){
             if(resultCode!=RESULT_OK||data==null){finishFile(null);return;}
@@ -153,6 +232,48 @@ public final class MainActivity extends Activity {
     }
 
     private final class DesktopConnection {
+        @JavascriptInterface public void saveProfileBackup(String address){
+            try{
+                Uri uri=Uri.parse(address);
+                if(desktopHost==null||!"https".equals(uri.getScheme())||!desktopHost.equals(uri.getHost())||uri.getPort()!=8443
+                    ||uri.getUserInfo()!=null||uri.getQuery()!=null||uri.getFragment()!=null||uri.getPath()==null
+                    ||!uri.getPath().matches("/api/profile-backup/download/[a-f0-9]{64}"))return;
+                runOnUiThread(()->{
+                    if(web.getUrl()==null||!web.getUrl().startsWith("https://"+desktopHost+":8443/"))return;
+                    pendingBackupUrl=address;
+                    Intent intent=new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
+                        .setType("application/octet-stream").putExtra(Intent.EXTRA_TITLE,"Workbench-profile.wbp");
+                    try{startActivityForResult(intent,BACKUP_SAVE);}catch(ActivityNotFoundException failure){pendingBackupUrl=null;}
+                });
+            }catch(Exception ignored){}
+        }
+        @JavascriptInterface public void saveLocalProfileBackup(String encoded){
+            if(encoded==null||encoded.length()>27000000)return;
+            try{
+                byte[] bytes=Base64.decode(encoded,Base64.DEFAULT);
+                runOnUiThread(()->{
+                    if(web.getUrl()==null||!web.getUrl().startsWith(HOME))return;
+                    pendingInvoice=bytes;
+                    Intent intent=new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
+                        .setType("application/octet-stream").putExtra(Intent.EXTRA_TITLE,"Workbench-device-profile.wbp");
+                    try{startActivityForResult(intent,INVOICE_SAVE);}catch(ActivityNotFoundException failure){pendingInvoice=null;}
+                });
+            }catch(IllegalArgumentException ignored){}
+        }
+        @JavascriptInterface public void saveInvoice(String name,String encoded){
+            if(desktopHost==null||name==null||!name.matches("(?:INV-[0-9]+|DRAFT)\\.pdf")||encoded==null||encoded.length()>27000000)return;
+            try{
+                byte[] bytes=Base64.decode(encoded,Base64.DEFAULT);
+                if(bytes.length<5||!new String(bytes,0,5,StandardCharsets.US_ASCII).equals("%PDF-"))return;
+                runOnUiThread(()->{
+                    if(web.getUrl()==null||!web.getUrl().startsWith("https://"+desktopHost+":8443/"))return;
+                    pendingInvoice=bytes;
+                    Intent intent=new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
+                        .setType("application/pdf").putExtra(Intent.EXTRA_TITLE,name);
+                    try{startActivityForResult(intent,INVOICE_SAVE);}catch(ActivityNotFoundException failure){pendingInvoice=null;}
+                });
+            }catch(IllegalArgumentException ignored){}
+        }
         @JavascriptInterface public void openExternal(String address) {
             try {
                 Uri uri=Uri.parse(address);
@@ -251,11 +372,28 @@ public final class MainActivity extends Activity {
     }
 
     @Override public void onBackPressed() {
-        if (desktopHost!=null && web.getUrl()!=null && !web.getUrl().startsWith(HOME)) {
-            desktopHost=null;web.loadUrl(HOME);return;
-        }
+        web.evaluateJavascript("!window.dispatchEvent(new Event('goodstuff-modal-back',{cancelable:true}))", handled -> {
+            if ("true".equals(handled)) return;
+            continueBackNavigation();
+        });
+    }
+
+    private void continueBackNavigation() {
         web.evaluateJavascript("window.goodstuffBack ? window.goodstuffBack() : false", result -> {
-            if (!"true".equals(result)) super.onBackPressed();
+            if ("true".equals(result)) return;
+            if (desktopHost!=null && web.getUrl()!=null && !web.getUrl().startsWith(HOME)) {
+                if (exitPairDialog!=null && exitPairDialog.isShowing()) return;
+                exitPairDialog=new AlertDialog.Builder(this)
+                    .setTitle("Exit paired mode?")
+                    .setMessage("Return to the standalone app? Your saved pairing will remain available.")
+                    .setNegativeButton("Stay paired",null)
+                    .setPositiveButton("Exit paired mode",(dialog,which)->{
+                        desktopHost=null;
+                        web.loadUrl(HOME);
+                    }).create();
+                exitPairDialog.setOnDismissListener(dialog->exitPairDialog=null);
+                exitPairDialog.show();
+            } else super.onBackPressed();
         });
     }
 

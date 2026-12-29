@@ -33,13 +33,17 @@ try{
  await page.getByRole('navigation',{name:'Workbench menu'}).getByRole('button',{name:'Providers'}).click();
  await page.getByLabel('Passphrase').fill('fixture-passphrase-123');
  await page.getByRole('button',{name:'Enable encrypted storage'}).click();
- await page.getByLabel('Provider',{exact:true}).selectOption('opencode-go');
- await page.getByLabel('Available models').waitFor({timeout:15000});
+ await page.locator('.provider-preset-card').filter({hasText:'OpenCode Go'}).click();
  await page.getByLabel('API key').fill('fixture-key');
+ assert.equal((await page.evaluate(()=>window.nativeCalls)).length,0);
+ await page.getByRole('button',{name:'Continue to models'}).click();
+ await page.getByLabel('Available models').waitFor({timeout:15000});
  await page.getByLabel('Default model ID').fill('test-model');
  await page.getByRole('button',{name:'Save connection'}).click();
  await page.getByRole('button',{name:'Open menu'}).click();
  await page.getByRole('navigation',{name:'Workbench menu'}).getByRole('button',{name:'Chat'}).click();
+ await page.getByRole('button',{name:'Choose model',exact:true}).click();
+ await page.getByRole('dialog',{name:'Choose model',exact:true}).getByRole('button',{name:/test-model/}).first().click();
  await page.getByRole('textbox',{name:'Message'}).fill('Hi');
  await page.getByRole('button',{name:'Send message'}).click();
  try{await page.getByText('Hello from Android').waitFor({timeout:15000});}

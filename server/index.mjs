@@ -1,4 +1,5 @@
 import http from 'node:http';
+import {pipeline as pipelineBackup} from 'node:stream/promises';
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
@@ -31,6 +32,9 @@ import {createDeepResearch,researchAgents} from './deep-research.mjs';
 import {researchBundle} from './research-export.mjs';
 import {createResearchSearch} from './research-search.mjs';
 import {createLibrary} from './library.mjs';
+import {createProfileBackup,applyPendingProfileRestore} from './profile-backup.mjs';
+import {createSoloDev} from './solo-dev.mjs';
+import {invoicePdf} from './solo-dev-invoice-pdf.mjs';
 import {createCustomAgents} from './custom-agents.mjs';
 import {createArtifactPreviews} from './artifact-preview.mjs';
 import {styledExport} from './styled-export.mjs';
@@ -53,10 +57,13 @@ import {createManagedSkills} from './managed-skills.mjs';
 
 const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..');
 const data=process.env.WORKBENCH_DATA || path.join(os.homedir(),'.workbench');
+applyPendingProfileRestore(data);
 fs.mkdirSync(data,{recursive:true});
+const profileBackup=createProfileBackup(data);
 const dbFile=path.join(data,'workspace.json');
 const logosDir=path.join(data,'project-logos');
 const mobilePairing=createMobilePairing(data);
+const soloDev=createSoloDev(data);
 const connections=connectionService(data,{onChange:()=>broadcast('connections',connections.list())});
 const piProviders=createPiProviders(data);
 const id=()=>randomUUID();
@@ -101,10 +108,10 @@ for(const s of db.sessions)if(s.status==='running'){
   if(image){image.imageGeneration.status='failed';image.text='Image generation was interrupted. You can reuse the prompt.';}
  }
 }
-function save(){const tmp=dbFile+'.tmp';fs.writeFileSync(tmp,JSON.stringify(db,null,2));fs.renameSync(tmp,dbFile);}
+function save(){const start=performance.now(),tmp=dbFile+'.tmp';const json=JSON.stringify(db,null,2);fs.writeFileSync(tmp,json);fs.renameSync(tmp,dbFile);globalThis.workbenchDiagnostic?.('workspace.save',{durationMs:Math.round(performance.now()-start),bytes:Buffer.byteLength(json)});}
 save();
 const clients=new Set(), runs=new Map(), terminals=new Map();
-function broadcast(type,payload){const msg=JSON.stringify({type,payload});for(const ws of clients)if(ws.readyState===WebSocket.OPEN)ws.send(msg);}
+function broadcast(type,payload){const start=performance.now(),msg=JSON.stringify({type,payload});for(const ws of clients)if(ws.readyState===WebSocket.OPEN)ws.send(msg);globalThis.workbenchDiagnostic?.('socket.broadcast',{durationMs:Math.round(performance.now()-start),bytes:Buffer.byteLength(msg),clients:clients.size});}
 let agentBrowserOrigin;
 const agentBrowser=createAgentBrowser({
  navigate:(...args)=>globalThis.workbenchBrowser.navigate(...args),
@@ -243,6 +250,18 @@ const research=createDeepResearch({data,findProject:activeProject,providers:piPr
  onComplete:r=>workspace.card({projectId:r.projectId,kind:'run',title:(r.status==='incomplete'?'Research needs evidence · ':'Research complete · ')+r.question,summary:'Your '+r.mode+' research report is ready.',runId:r.id,key:'research:'+r.id}),
  onFailure:r=>workspace.card({projectId:r.projectId,kind:'run',title:'Research interrupted · '+r.question,summary:r.error||r.stage,runId:r.id,key:'research:'+r.id+':'+Date.now()})});
 const library=createLibrary({data});
+function libraryAttachments(ids){
+ if(ids==null)return [];
+ if(!Array.isArray(ids)||ids.length>12)throw Error('Choose up to 12 Library items');
+ return [...new Set(ids)].flatMap(id=>{
+  const item=library.get(id),files=[];
+  const content=typeof item.content==='string'?item.content:Object.entries(item.content||{}).map(([kind,text])=>'--- '+kind+' ---\n'+text).join('\n');
+  if(content)files.push({name:item.title.replace(/[\\/:*?"<>|]/g,'_').slice(0,180)+'.md',bytes:Buffer.from(content)});
+  if(item.file){const {metadata,bytes}=library.file(id);files.push({name:metadata.name,bytes});}
+  return files;
+ });
+}
+
 function libraryProjectVisible(id){
  if(!id)return true;
  try{return activeProject(id).kind!=='self';}catch{return false;}
@@ -467,11 +486,12 @@ function runSession(session,prompt,options={}){
 function createSession(body){
  pruneStandaloneChats();
  const p=body.projectId?activeProject(body.projectId):null;if(p?.kind==='self')selfEdit.requireIdle();const prompt=String(body.prompt||'').trim();if(!prompt)throw Error('Enter a prompt');
+ const savedLibrary=libraryAttachments(body.libraryIds);
  const refs=body.referenceIds||[],attachments=chatAttachments(body.attachments);
  if(p)workspace.refs(p.id,refs);else if(refs.length)throw Error('Project references require a project');
  const custom=body.customAgentId?customAgents.get(body.customAgentId):null;
  const session={id:id(),projectId:p?.id??null,agent:custom?'pi':body.agent||'pi',model:custom?custom.model||null:validModel(body.model)?body.model:null,effort:validEffort(body.effort),mode:body.mode==='plan'?'plan':'build',title:String(body.title||prompt.split('\n')[0]).slice(0,72),status:'queued',created:now(),updated:now(),referenceIds:body.referenceIds||[],messages:[{role:'user',text:prompt,referenceIds:refs,at:now(),...(attachments.length?{attachments}:{})}],...(custom?{customAgent:{id:custom.id,name:custom.name,instructions:custom.instructions}}:{})};
- const files=chatFiles.saveUploads(session,body.uploads,now());
+ const files=[...chatFiles.saveUploads(session,body.uploads,now()),...chatFiles.saveLibraryFiles(session,savedLibrary,now())];
  if(files.length)session.messages[0].files=files;
  db.sessions.unshift(session);runSession(session,prompt,{referenceIds:refs,attachments,files});return session;
 }
@@ -607,7 +627,84 @@ export function startServer(port=Number(process.env.WORKBENCH_PORT||4317)){
    const ext=path.extname(f);res.writeHead(200,{'Content-Type':({'.html':'text/html','.js':'text/javascript','.mjs':'text/javascript','.css':'text/css','.svg':'image/svg+xml','.png':'image/png','.webmanifest':'application/manifest+json','.json':'application/json','.ttf':'font/ttf','.woff2':'font/woff2'})[ext]||'application/octet-stream','X-Content-Type-Options':'nosniff','Cache-Control':ext==='.html'?'no-store':'no-cache',...(ext==='.html'?{'X-Frame-Options':'DENY'}:{})});fs.createReadStream(f).pipe(res);return;
   }
   try{
+   if(route.startsWith('/api/profile-backup/')){
+    const deviceCookie=String(req.headers.cookie||'').split(';').map(x=>x.trim()).find(x=>x.startsWith('wb_device='))?.slice(10);
+    if(!directLoopback(req,req.method!=='GET')&&!(deviceCookie&&mobilePairing.identity(deviceCookie)))return json(res,403,{error:'Trusted desktop or paired phone required'});
+    const idle=()=>{if(runs.size||terminals.size||db.councils?.some(c=>c.status==='running')||research.listAll().some(r=>r.status==='running'))throw Error('Finish active sessions, terminals and research before backing up or restoring.');};
+    if(route==='/api/profile-backup/status'&&req.method==='GET')return json(res,200,{recovery:profileBackup.recoveryAvailable(),pending:fs.existsSync(data+'.profile-pending')});
+    if(route.startsWith('/api/profile-backup/download/')&&req.method==='GET'){
+     const result=profileBackup.takeDownload(route.split('/').at(-1));
+     try{
+      res.writeHead(200,{'Content-Type':'application/octet-stream','Cache-Control':'no-store','Content-Disposition':'attachment; filename="Workbench-profile.wbp"'});
+      await pipelineBackup(fs.createReadStream(result.file),res);
+     }finally{result.cleanup();}
+     return;
+    }
+    if(route==='/api/profile-backup/preview'&&req.method==='POST'){
+     const dir=profileBackup.temporary(),upload=path.join(dir,'upload');
+     try{
+      const password=decodeURIComponent(String(req.headers['x-backup-password']||''));
+      const output=fs.openSync(upload,'wx',0o600);let size=0;
+      try{for await(const chunk of req){size+=chunk.length;if(size>8*1024**3+100000000)throw Error('Backup exceeds size limit');fs.writeSync(output,chunk);}}finally{fs.closeSync(output);}
+      return json(res,200,await profileBackup.preview(upload,password));
+     }finally{fs.rmSync(dir,{recursive:true,force:true});}
+    }
+    const input=await body(req,3000000);
+    if(route==='/api/profile-backup/export'&&req.method==='POST'){
+     idle();save();
+     const result=await profileBackup.exportFile(input.password,input.preferences||{},db.projects);
+     return json(res,200,{token:profileBackup.registerDownload(result),skipped:result.stats.skipped});
+    }
+    if(route==='/api/profile-backup/commit'&&req.method==='POST'){
+     idle();
+     const file=path.join(data,'profile-recovery-preferences.json');
+     fs.writeFileSync(file+'.tmp',JSON.stringify(input.preferences||{}),{mode:0o600});fs.renameSync(file+'.tmp',file);
+     return json(res,200,profileBackup.commit(input.token));
+    }
+    if(route==='/api/profile-backup/recover'&&req.method==='POST'){
+     idle();
+     const preferenceFile=path.join(data+'.profile-recovery','profile-recovery-preferences.json');
+     const preferences=fs.existsSync(preferenceFile)?JSON.parse(fs.readFileSync(preferenceFile,'utf8')):null;
+     return json(res,200,{...profileBackup.stageRecovery(),preferences});
+    }
+    return json(res,404,{error:'Backup route not found'});
+   }
+   if(req.method!=='GET'&&fs.existsSync(data+'.profile-pending'))return json(res,409,{error:'Restart Workbench to complete the pending profile restore.'});
    const b=req.method==='GET'?{}:await body(req,route.startsWith('/api/library')?12_000_000:4_000_000);
+   if(route.startsWith('/api/solo-dev')){
+    const deviceCookie=String(req.headers.cookie||'').split(';').map(x=>x.trim()).find(x=>x.startsWith('wb_device='))?.slice(10);
+    if(!directLoopback(req,req.method!=='GET')&&!(deviceCookie&&mobilePairing.identity(deviceCookie)))return json(res,403,{error:'A trusted desktop or paired phone is required'});
+    const state=soloDev.read();
+    if(route==='/api/solo-dev/status'&&req.method==='GET')return json(res,200,{enabled:state.enabled,revision:state.revision});
+    if(route==='/api/solo-dev'&&req.method==='GET')return state.enabled?json(res,200,state):json(res,403,{error:'Solo Dev Channel is off'});
+    if(route==='/api/solo-dev/logo'&&req.method==='GET'){
+     if(!state.enabled)return json(res,403,{error:'Solo Dev Channel is off'});
+     const bytes=soloDev.logoBytes(url.searchParams.get('id')||state.company.logoId);
+     if(!bytes)return json(res,404,{error:'Logo not found'});
+     res.writeHead(200,{'Content-Type':'image/jpeg','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'});return res.end(bytes);
+    }
+    if(route==='/api/solo-dev/invoice.pdf'&&req.method==='GET'){
+     if(!state.enabled)return json(res,403,{error:'Solo Dev Channel is off'});
+     const invoice=state.invoices.find(i=>i.id===url.searchParams.get('id'));
+     if(!invoice)return json(res,400,{error:'Invoice not found'});
+     const document=invoice.status==='draft'?{...invoice,number:'DRAFT',seller:state.company,client:state.clients.find(c=>c.id===invoice.clientId)||{}}:invoice;
+     const bytes=invoicePdf(document,document.seller.logoId?soloDev.logoBytes(document.seller.logoId):null);
+     res.writeHead(200,{'Content-Type':'application/pdf','Content-Length':bytes.length,'Cache-Control':'no-store','Content-Disposition':'attachment; filename="'+document.number+'.pdf"','X-Content-Type-Options':'nosniff'});
+     return res.end(bytes);
+    }
+    if(route==='/api/solo-dev'&&req.method==='POST'){
+     if(b.action==='company'&&b.logoData){
+      if(!state.enabled)return json(res,403,{error:'Solo Dev Channel is off'});
+      if(b.revision!==state.revision)return json(res,409,{error:'This record changed. Refresh and retry your edit.'});
+      b.logoId=await soloDev.storeLogo(b.logoData);delete b.logoData;
+     }
+     if(b.action==='repos'&&b.projectId&&!db.projects.some(p=>p.id===b.projectId&&!p.archivedAt))throw Error('Project is unavailable');
+     const updated=soloDev.mutate(b.action,b);
+     broadcast('solo-dev.changed',{enabled:updated.enabled,revision:updated.revision});
+     return json(res,200,updated);
+    }
+    return json(res,404,{error:'Not found'});
+   }
    if(route==='/api/file-browser/open'&&req.method==='POST')return json(res,200,artifactPreviews.grantFile(b));
    if(route==='/api/artifact-preview'&&req.method==='POST')return json(res,200,artifactPreviews.grant(b));
    if(route==='/api/artifact-preview/close'&&req.method==='POST'){artifactPreviews.close(b.token);return json(res,200,{ok:true});}
@@ -999,7 +1096,7 @@ export function startServer(port=Number(process.env.WORKBENCH_PORT||4317)){
       await p.replyPermission(String(b.permissionId||''),b.decision);return json(res,200,{ok:true});
      }
      if(b.action==='stop'){const p=runs.get(s.id);if(p){s.cancelled=true;p.kill();}return json(res,200,{ok:true});}
-    if(b.action==='send'){pruneStandaloneChats();if(s.projectId&&activeProject(s.projectId).kind==='self')selfEdit.requireIdle();if(runs.has(s.id))throw Error('Session is already running');const t=String(b.prompt||'').trim();if(!t)throw Error('Message required');s.cancelled=false;if(b.mode)s.mode=b.mode==='plan'?'plan':'build';if(b.model!==undefined)s.model=validModel(b.model)?b.model:null;if(b.effort!==undefined)s.effort=validEffort(b.effort);const attachments=chatAttachments(b.attachments),refs=b.referenceIds||[];if(s.projectId)workspace.refs(s.projectId,refs);else if(refs.length)throw Error('Project references require a project');const files=chatFiles.saveUploads(s,b.uploads,now());s.referenceIds=refs;s.messages.push({role:'user',text:t,referenceIds:refs,at:now(),...(attachments.length?{attachments}:{}),...(files.length?{files}:{})});runSession(s,t,{referenceIds:refs,attachments,files});return json(res,200,s);}
+    if(b.action==='send'){pruneStandaloneChats();if(s.projectId&&activeProject(s.projectId).kind==='self')selfEdit.requireIdle();if(runs.has(s.id))throw Error('Session is already running');const t=String(b.prompt||'').trim();if(!t)throw Error('Message required');s.cancelled=false;if(b.mode)s.mode=b.mode==='plan'?'plan':'build';if(b.model!==undefined)s.model=validModel(b.model)?b.model:null;if(b.effort!==undefined)s.effort=validEffort(b.effort);const savedLibrary=libraryAttachments(b.libraryIds);const attachments=chatAttachments(b.attachments),refs=b.referenceIds||[];if(s.projectId)workspace.refs(s.projectId,refs);else if(refs.length)throw Error('Project references require a project');const files=[...chatFiles.saveUploads(s,b.uploads,now()),...chatFiles.saveLibraryFiles(s,savedLibrary,now())];s.referenceIds=refs;s.messages.push({role:'user',text:t,referenceIds:refs,at:now(),...(attachments.length?{attachments}:{}),...(files.length?{files}:{})});runSession(s,t,{referenceIds:refs,attachments,files});return json(res,200,s);}
    }
    if(route==='/api/session/file'&&req.method==='GET'){
     const session=db.sessions.find(item=>item.id===url.searchParams.get('session'));
@@ -1070,7 +1167,7 @@ export function startServer(port=Number(process.env.WORKBENCH_PORT||4317)){
    }
    if(route==='/api/layout'&&req.method==='POST'){db.tabs=Array.isArray(b.tabs)?b.tabs:[];db.settings={...db.settings,...b.settings};save();return json(res,200,{ok:true});}
    return json(res,404,{error:'Not found'});
-  }catch(e){return json(res,400,{error:e.message});}
+  }catch(e){return json(res,e.status||400,{error:e.message});}
  });
  const wss=new WebSocketServer({noServer:true});
  server.on('upgrade',(req,socket,head)=>{if(!authorized(req)||new URL(req.url,'http://localhost').pathname!=='/ws'){socket.destroy();return;}wss.handleUpgrade(req,socket,head,ws=>wss.emit('connection',ws,req));});

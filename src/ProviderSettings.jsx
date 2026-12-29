@@ -1,112 +1,27 @@
 import React,{useEffect,useRef,useState} from 'react';
-import {openCodeGoBase} from '../server/provider-models.mjs';
-
+import './provider-setup.css';
 const empty={id:'',name:'',api:'openai-completions',baseUrl:'',models:[],enabled:true};
 export function ProviderSettings({api,onChange}){
- const [catalog,setCatalog]=useState(null),[form,setForm]=useState(null),[error,setError]=useState(''),[saving,setSaving]=useState(false);
- const [key,setKey]=useState(''),[headers,setHeaders]=useState(''),[clear,setClear]=useState(false),[ids,setIds]=useState('');
- const [available,setAvailable]=useState([]),[discovery,setDiscovery]=useState('');
- const [optionModel,setOptionModel]=useState(''),[notice,setNotice]=useState('');
- const request=useRef(0);
- const autoIds=useRef('');
- const base=form?.baseUrl,protocol=form?.api,existingId=form?.hasKey!==undefined?form.id:undefined;
- const presetId=form?.id;
- async function discover(){
-  if(!base)return;
-  const current=++request.current;setDiscovery('Loading models…');
-  try{
-   const result=await api('providers/discover','POST',{baseUrl:base,api:protocol,existingId,apiKey:key,clearCredentials:clear,
-    ...(headers.trim()?{headers:JSON.parse(headers)}:{})});
-   if(current!==request.current)return;
-   setAvailable(result.models);setDiscovery(result.models.length?result.models.length+' models found.':'No chat models were listed.');
-   if(base===openCodeGoBase&&!existingId){
-    const next=result.models.map(m=>m.id).join('\n'),previous=autoIds.current;
-    setIds(old=>!old||old===previous?next:old);autoIds.current=next;
-   }
-  }catch(e){if(current===request.current){setAvailable([]);setDiscovery(e.message);}}
- }
- useEffect(()=>{
-  ++request.current;setAvailable([]);setDiscovery('');
-  if(!base||existingId||(!key&&base!==openCodeGoBase&&presetId!=='ollama'))return;
-  const timer=setTimeout(()=>void discover(),600);
-  return()=>{clearTimeout(timer);++request.current;};
- },[base,protocol,key,headers,clear,existingId,presetId,api]);
- async function load(){const data=await api('providers');setCatalog(data);}
- useEffect(()=>{load().catch(e=>setError(e.message));},[api]);
- function edit(p){
-  setForm(p?{...p}:{...empty});setIds((p?.models||[]).map(m=>m.id).join('\n'));
-  setKey('');setHeaders('');setClear(false);setError('');setNotice('');setOptionModel('');setAvailable([]);setDiscovery('');autoIds.current='';
- }
- function preset(id){
-  const p=catalog.presets.find(x=>x.id===id);if(!p)return;
-  let newId=p.id==='custom'?'':p.id;
-  if(newId){let n=2;while(catalog.providers.some(item=>item.id===newId))newId=p.id+'-'+n++;}
-  setForm(old=>({...old,id:old.hasKey!==undefined?old.id:newId,name:p.id==='custom'?'':p.name,api:p.api,baseUrl:p.baseUrl}));
-  const suggested=p.id==='zai-coding'?'glm-5.4':'';
-  setIds(suggested);autoIds.current=suggested;setForm(old=>({...old,models:[]}));
- }
- const field=(name,value)=>setForm(old=>({...old,[name]:value}));
- async function save(event){
-  event.preventDefault();setSaving(true);setError('');
-  try{
-   const metadata=new Map([...available,...form.models].map(m=>[m.id,m]));
-   const models=[...new Set(ids.split(/\r?\n/).map(s=>s.trim()).filter(Boolean))].map(id=>metadata.get(id)||{id});
-   const body={...form,models,...(key?{apiKey:key}:{}),...(headers.trim()?{headers:JSON.parse(headers)}:{}),clearCredentials:clear};
-   await api('providers',form.hasKey===undefined?'POST':'PATCH',body);
-   setForm(null);setKey('');setHeaders('');setNotice('Provider saved with '+models.length+' models.');onChange?.();await load();
-  }catch(e){setError(e.message);}finally{setSaving(false);}
- }
- async function toggle(p){
-  try{setError('');await api('providers','PATCH',{...p,enabled:!p.enabled});await load();onChange?.();}
-  catch(e){setError(e.message);}
- }
- async function remove(p){
-  if(!confirm('Delete provider '+p.name+' and its stored credentials?'))return;
-  try{await api('providers','DELETE',{id:p.id});await load();onChange?.();}catch(e){setError(e.message);}
- }
- return <section className="provider-settings">
-  <h2>Providers</h2>
-  <p className="sub">Configure the providers and models available to Pi. Changes apply to the next turn.</p>
-  {error&&<p role="alert">{error}</p>}
-  {notice&&!form&&<p role="status">{notice}</p>}
-  {catalog&&!catalog.secureStorage&&<p role="alert">Secure storage is unavailable. Use the desktop app or configure the server vault key.</p>}
-  {!form?<><button className="secondary" onClick={()=>edit(null)}>Add provider</button>
-   {catalog?.providers.map(p=><div className="provider-record" key={p.id}>
-    <div><b>{p.name}</b><small>{p.id} · {p.models.length} models · {p.enabled?'Enabled':'Disabled'}</small></div>
-    <button onClick={()=>void toggle(p)}>{p.enabled?'Disable':'Enable'}</button>
-    <button onClick={()=>edit(p)}>Edit</button><button onClick={()=>void remove(p)}>Delete</button>
-   </div>)}
-  </>:<form className="provider-form" onSubmit={save}>
-   {form.hasKey===undefined&&<label>Preset<select defaultValue="" onChange={e=>preset(e.target.value)}><option value="">Choose a preset</option>{catalog?.presets.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</select></label>}
-   <label>Provider ID<input required value={form.id} readOnly={form.hasKey!==undefined} onChange={e=>field('id',e.target.value)}/></label>
-   <label>Display name<input required value={form.name} onChange={e=>field('name',e.target.value)}/></label>
-   <label>API protocol<select value={form.api} onChange={e=>field('api',e.target.value)}>{catalog?.apis.map(a=><option key={a}>{a}</option>)}</select></label>
-   <label>Base URL<input required type="url" value={form.baseUrl} onChange={e=>field('baseUrl',e.target.value)} placeholder="https://api.example.com/v1"/></label>
-   <label>API key<input type="password" autoComplete="new-password" value={key} onChange={e=>setKey(e.target.value)} placeholder={form.hasKey?'Stored key — leave blank to keep':'Optional for local servers'}/></label>
-   <label>Custom headers (JSON)<textarea value={headers} onChange={e=>setHeaders(e.target.value)} placeholder={'{"X-Example":"value"}'}/></label>
-   {!!form.headerNames?.length&&<small>Stored headers: {form.headerNames.join(', ')}. Enter a JSON object to replace them.</small>}
-   {form.hasKey!==undefined&&<label><input type="checkbox" checked={clear} onChange={e=>setClear(e.target.checked)}/> Clear stored credentials and headers</label>}
-   <div className="provider-discovery">
-    <button type="button" className="secondary" onClick={()=>void discover()}>Refresh available models</button>
-    {discovery&&<small role="status">{discovery}</small>}
-    {!!available.length&&<><label>Add an available model<select value="" onChange={e=>{const id=e.target.value;if(id)setIds(old=>[...new Set([...old.split(/\r?\n/).filter(Boolean),id])].join('\n'));}}>
-     <option value="">Choose a model</option>{available.map(m=><option key={m.id} value={m.id}>{m.name} · {m.id}</option>)}
-    </select></label><button type="button" onClick={()=>setIds(old=>[...new Set([...old.split(/\r?\n/).map(s=>s.trim()).filter(Boolean),...available.map(m=>m.id)])].join('\n'))}>Use all listed models</button></>}
-   </div>
-   <label>Model IDs, one per line<textarea required value={ids} onChange={e=>setIds(e.target.value)} placeholder="model-id"/></label>
-   {ids.trim()&&<label>Model options<select value={optionModel} onChange={e=>setOptionModel(e.target.value)}>
-    <option value="">Choose a model to configure</option>{[...new Set(ids.split(/\r?\n/).map(s=>s.trim()).filter(Boolean))].map(id=><option key={id} value={id}>{id}</option>)}
-   </select></label>}
-   {[...new Set(ids.split(/\r?\n/).map(s=>s.trim()).filter(Boolean))].filter(id=>id===optionModel).map(id=>{
-    const m=form.models.find(item=>item.id===id)||available.find(item=>item.id===id)||{id,contextWindow:128000,maxTokens:8192,reasoning:false};
-    const update=patch=>field('models',[...form.models.filter(item=>item.id!==id),{...m,...patch}]);
-    return <details key={id}><summary>Model options · {id}</summary>
-     <label>Context window<input type="number" min="1" value={m.contextWindow} onChange={e=>update({contextWindow:Number(e.target.value)})}/></label>
-     <label>Maximum output tokens<input type="number" min="1" value={m.maxTokens} onChange={e=>update({maxTokens:Number(e.target.value)})}/></label>
-     <label><input type="checkbox" checked={m.reasoning} onChange={e=>update({reasoning:e.target.checked})}/> Supports reasoning</label>
-    </details>;
-   })}
-   <div><button className="secondary" disabled={saving}>{saving?'Saving…':'Save provider'}</button> <button type="button" onClick={()=>setForm(null)}>Cancel</button></div>
-  </form>}
- </section>;
+ const [catalog,C]=useState(null),[form,F]=useState(null),[step,S]=useState(0),[error,E]=useState(''),[notice,N]=useState(''),[busy,B]=useState(false),[key,K]=useState(''),[headers,H]=useState(''),[clear,T]=useState(false),[ids,I]=useState(''),[models,M]=useState([]),[query,Q]=useState('');
+ const request=useRef(0),field=(name,value)=>F(old=>({...old,[name]:value}));
+ const [limit,setLimit]=useState(150);
+ async function load(){C(await api('providers'));}
+ useEffect(()=>{load().catch(e=>E(e.message));},[api]);
+ useEffect(()=>{request.current++;M([]);if(form)N('');},[form?.baseUrl,form?.api,key,headers,clear]);
+ function edit(p){request.current++;F(p?{...p}:{...empty});S(p?1:0);K('');H('');T(false);I((p?.models||[]).map(m=>m.id).join('\n'));M([]);E('');N('');Q('');}
+ function preset(p){let id=p.id==='custom'?'custom-'+crypto.randomUUID().slice(0,8):p.id;let n=2;while(catalog.providers.some(x=>x.id===id))id=p.id+'-'+n++;F({...empty,...p,id,models:[]});I(p.id==='zai-coding'?'glm-5.4':'');S(1);}
+ async function run(work){B(true);E('');try{await work();}catch(e){E(e.message);}finally{B(false);}}
+ async function discover(){const n=++request.current;await run(async()=>{const result=await api('providers/discover','POST',{baseUrl:form.baseUrl,api:form.api,existingId:form.hasKey!==undefined?form.id:undefined,apiKey:key,clearCredentials:clear,...(headers.trim()?{headers:JSON.parse(headers)}:{})});if(n===request.current){M(result.models);N(result.models.length+' models found.');}});}
+ useEffect(()=>{if(step===2&&form){setLimit(150);Q('');void discover();}},[step]);
+ const selected=[...new Set(ids.split(/\r?\n/).map(x=>x.trim()).filter(Boolean))];
+ async function save(e){e.preventDefault();if(step!==2)return;await run(async()=>{const metadata=new Map([...models,...form.models].map(m=>[m.id,m]));await api('providers',form.hasKey===undefined?'POST':'PATCH',{...form,models:selected.map(id=>metadata.get(id)||{id}),...(key?{apiKey:key}:{}),...(headers.trim()?{headers:JSON.parse(headers)}:{}),clearCredentials:clear});F(null);K('');H('');N('Provider saved.');onChange?.();await load();});}
+ return <section className="provider-settings"><h2>Providers</h2><p className="sub">Connect an account and choose the models available to your agent.</p>{error&&<p role="alert" className="provider-error">{error}</p>}{notice&&<p role="status">{notice}</p>}{catalog&&!catalog.secureStorage&&<p role="alert">Secure storage is unavailable. Use the desktop app or configure the server vault key.</p>}
+ {!form?<><button className="primary" onClick={()=>edit(null)}>+ Add provider</button>{catalog?.providers.map(p=><article className="provider-record" key={p.id}><span className="provider-monogram">{p.name[0]}</span><div><b>{p.name}</b><small>{p.models.length} models · {p.enabled?'Enabled':'Disabled'}</small></div><button disabled={busy} onClick={()=>run(async()=>{await api('providers','PATCH',{...p,enabled:!p.enabled});await load();onChange?.();})}>{p.enabled?'Disable':'Enable'}</button><button onClick={()=>edit(p)}>Edit</button><button disabled={busy} onClick={()=>{if(confirm('Delete '+p.name+' and its credentials?'))run(async()=>{await api('providers','DELETE',{id:p.id});await load();onChange?.();});}}>Delete</button></article>)}</>:<form className="provider-setup" onSubmit={save}>
+ <header><small className="setup-eyebrow">PROVIDER CONNECTION</small><h2>{form.hasKey!==undefined?'Edit '+form.name:'Add a provider'}</h2><p className="sub">Choose a provider, connect it, and select your models.</p></header><ol className="setup-steps">{['Provider','Connection','Models'].map((title,i)=><li key={title} aria-current={step===i?'step':undefined}><button type="button" disabled={i>step||busy} onClick={()=>S(i)}><span>{i+1}</span>{title}</button></li>)}</ol>
+ {step===0&&<div className="provider-preset-grid">{catalog?.presets.map(p=><button type="button" className="provider-preset-card" key={p.id} onClick={()=>preset(p)}><span className="provider-monogram">{p.name[0]}</span><strong>{p.name}</strong><small>{p.id==='custom'?'Your own compatible endpoint':'Use your provider account'}</small><span>Set up →</span></button>)}</div>}
+ {step===1&&<><label>Display name<input value={form.name} onChange={e=>field('name',e.target.value)}/></label><label>API key<input type="password" autoComplete="new-password" value={key} onChange={e=>K(e.target.value)} placeholder={form.hasKey?'Stored key — leave blank to keep':'Paste your API key'}/></label><p className="sub">Local providers may work without a key. Leave saved credentials blank to keep them.</p>
+ <details className="provider-advanced" open={form.id.startsWith('custom')}><summary>Advanced settings</summary><label>Provider ID<input value={form.id} readOnly={form.hasKey!==undefined} onChange={e=>field('id',e.target.value)}/></label><label>Base URL<input type="url" value={form.baseUrl} onChange={e=>field('baseUrl',e.target.value)} placeholder="https://api.example.com/v1"/></label><label>API protocol<select value={form.api} onChange={e=>field('api',e.target.value)}>{catalog?.apis.map(a=><option key={a}>{a}</option>)}</select></label><label>Custom headers (JSON)<textarea value={headers} onChange={e=>H(e.target.value)} placeholder="Leave blank to keep saved headers"/></label>{!!form.headerNames?.length&&<small>Saved headers: {form.headerNames.join(', ')}</small>}{form.hasKey!==undefined&&<label><input type="checkbox" checked={clear} onChange={e=>T(e.target.checked)}/> Clear saved credentials and headers</label>}</details><button type="button" className="primary" onClick={()=>{if(!form.name.trim()||!form.id.trim()||!/^https?:\/\//.test(form.baseUrl)){E('Enter a name and valid base URL.');return;}E('');S(2);}}>Continue to models →</button></>}
+ {step===2&&<><div className="provider-model-heading"><div><h3>Choose your models</h3><p className="sub">Load the list or enter IDs manually.</p></div><button type="button" className="secondary" disabled={busy} onClick={discover}>{busy?'Loading…':'Refresh models'}</button></div>{!!models.length&&<><input aria-label="Search available models" placeholder="Search models" value={query} onChange={e=>{Q(e.target.value);setLimit(150);}}/><div className="provider-model-list">{models.filter(m=>(m.name+' '+m.id).toLowerCase().includes(query.toLowerCase())).slice(0,limit).map(m=><label key={m.id}><input type="checkbox" disabled={m.unavailable} checked={selected.includes(m.id)} onChange={e=>I(e.target.checked?[...selected,m.id].join('\n'):selected.filter(id=>id!==m.id).join('\n'))}/><span>{m.name||m.id}<small>{m.id}{m.unavailable&&" · Unavailable for chat"}</small></span></label>)}</div>{models.filter(m=>(m.name+' '+m.id).toLowerCase().includes(query.toLowerCase())).length>limit&&<button type="button" onClick={()=>setLimit(n=>n+150)}>Show more models</button>}<button type="button" onClick={()=>I([...new Set([...selected,...models.filter(m=>!m.unavailable).map(m=>m.id)])].join('\n'))}>Select all models</button></>}
+ <label>Selected model IDs<textarea required value={ids} onChange={e=>I(e.target.value)} placeholder="One model ID per line"/></label><details className="provider-advanced"><summary>Model configuration</summary>{selected.map(id=>{const m=form.models.find(m=>m.id===id)||models.find(m=>m.id===id)||{id};const update=patch=>field('models',[...form.models.filter(m=>m.id!==id),{...m,...patch}]);return <details key={id}><summary>{id}</summary><label>Context window<input type="number" min="1" value={m.contextWindow||128000} onChange={e=>update({contextWindow:Number(e.target.value)})}/></label><label>Output token limit<input type="number" min="1" value={m.maxTokens||8192} onChange={e=>update({maxTokens:Number(e.target.value)})}/></label><label><input type="checkbox" checked={!!m.reasoning} onChange={e=>update({reasoning:e.target.checked})}/> Supports reasoning</label></details>;})}</details><button type="submit" className="primary" disabled={busy||!selected.length}>{busy?'Saving…':'Save provider'}</button></>}
+ <div className="setup-actions">{step>0&&<button type="button" className="secondary" disabled={busy} onClick={()=>S(step-1)}>Back</button>}<button type="button" className="secondary" disabled={busy} onClick={()=>{request.current++;F(null);}}>Cancel</button></div></form>}</section>;
 }

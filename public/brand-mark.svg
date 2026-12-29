@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 4 84 84" width="84" height="84">
+  <defs>
+    <filter id="halo" x="-30%" y="-30%" width="160%" height="160%"><feGaussianBlur stdDeviation="1.7"/></filter>
+    <linearGradient id="face" x2="0" y2="1"><stop stop-color="#42dca0"/><stop offset="1" stop-color="#008957"/></linearGradient>
+    <g id="mark"><path d="M42 12C22 12 8 26 8 46s14 34 34 34c16 0 28-10 32-24H58c-3 8-9 12-16 12-12 0-20-8-20-22s8-22 20-22c8 0 14 4 16 12h16c-4-14-16-24-32-24"/><rect x="48" y="40" width="28" height="12" rx="3"/></g>
+  </defs>
+  <use href="#mark" fill="none" stroke="#00a86b" stroke-width="3" filter="url(#halo)" opacity=".7"/>
+  <use href="#mark" fill="url(#face)" stroke="#00a86b" stroke-width=".7"/>
+</svg>

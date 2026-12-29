@@ -35,6 +35,20 @@ test('supplied designs render report details, evidence and honest budgets',()=>{
  const extended=renderResearchReport(starterTemplate('extended'),{title:'Results',claims,sources,metadata,assignments:{summary:['c1'],workstreams:['c1']},groups:{workstreams:[{heading:'Measurement',claimIds:['c1']}]},usage:{searchLimit:31,searches:5,sourceLimit:25,documents:1}});
  assert.match(extended,/Money \(R\).*Not tracked/);assert.match(extended,/Measurement/);assert.match(extended,/AI credits/);assert.match(extended,/<details>/);
 });
+test('enhanced research renders a readable report with grounded references',()=>{
+ const template=templateVersion(starterTemplate('extended'));
+ const report=renderResearchReport(template,{title:'Market assessment',question:'What changed?',
+  claims:[{id:'c1',text:'Demand increased.',evidence:[{sourceId:'S1'}]}],
+  sources:[{id:'S1',title:'Market study',url:'https://example.org/study',publisher:'Example',retrieved:'2026-01-01'}],
+  assignments:{summary:['c1'],workstreams:['c1']},groups:{workstreams:[{heading:'Demand',claimIds:['c1']}]},
+  method:'Reviewed one source.',limitations:['One source only.'],questions:['What happens next?']});
+ assert.match(report,/^# Market assessment/);
+ for(const heading of ['Executive summary','Research objective','Findings and analysis','Methodology','Limitations','References','Open questions'])
+  assert.ok(report.includes('## '+heading));
+ assert.match(report,/### 1\. Demand/);
+ assert.match(report,/\[Market study\]\(https:\/\/example.org\/study\)/);
+ assert.match(report,/One source only/);
+});
 test('bundled exports contain the report and supplied assets',()=>{
  const report='Report text',bytes=researchBundle({id:'test',mode:'quick',template:starterTemplate('quick'),report});
  const entries=[];let pos=0;

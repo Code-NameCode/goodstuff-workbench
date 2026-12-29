@@ -4,7 +4,8 @@ const fs=require('node:fs');
 const electron = require('electron');
 const {app,ipcMain,WebContentsView,BrowserWindow,shell,safeStorage,Menu,dialog,Tray,clipboard} = electron;
 const path=require('node:path');
-const {createNeuralSpeech}=require('./neural-speech.cjs');
+const {createPiperService}=require('./piper-service.cjs');
+const {startDiagnostics}=require('./diagnostics.cjs');
 let win,server,desktopOrigin,tray,quitting=false,mobileUrl='',mobileError='';
 const tailscalePath=process.platform==='win32'?'C:\\Program Files\\Tailscale\\tailscale.exe':'tailscale';
 function tailscale(args){return new Promise((resolve,reject)=>execFile(tailscalePath,args,{windowsHide:true,timeout:15000},(error,stdout)=>error?reject(error):resolve(stdout)));}
@@ -109,10 +110,15 @@ function speakText(text){
  });
 }
 async function create(){
- const synthesizeSpeech=createNeuralSpeech(app.isPackaged?path.join(app.getPath('userData'),'speech-models'):path.join(__dirname,'..','.speech-cache'));
+ const diagnostics=startDiagnostics(app);
+ electron.crashReporter.start({uploadToServer:false,submitURL:'',compress:true});
+ app.on('child-process-gone',(_event,details)=>diagnostics.log('process.gone',{type:details.type,reason:details.reason,exitCode:details.exitCode}));
+ const speech=createPiperService(app.isPackaged?path.join(process.resourcesPath,'piper'):path.join(__dirname,'..','.build-cache','piper-runtime'),diagnostics.log);
+ app.on('before-quit',speech.stop);
+ ipcMain.on('speech:stop',event=>{if(trusted(event)){speech.stop();stopSpeech();}});
  ipcMain.handle('speech:synthesize',(event,text)=>{
   if(!trusted(event))throw Error('Access denied');
-  return synthesizeSpeech(text);
+  return speech.synthesize(text);
  });
  if(safeStorage.isEncryptionAvailable() && (process.platform!=='linux'||safeStorage.getSelectedStorageBackend()!=='basic_text'))globalThis.workbenchSecretStorage={
   encrypt:s=>safeStorage.encryptString(s),decrypt:b=>safeStorage.decryptString(b)
@@ -157,6 +163,12 @@ async function create(){
   async inspect(id){const v=views.get(id);if(!v)throw Error('Browser tab not found');return v.webContents.executeJavaScript("({url:location.href,title:document.title,text:document.body?.innerText.slice(0,30000),links:Array.from(document.querySelectorAll('a[href]')).slice(0,100).map(a=>({text:a.innerText.slice(0,120),url:a.href}))})");}
  };
  if(app.isPackaged){process.env.WORKBENCH_HOST='127.0.0.1';delete process.env.WORKBENCH_TOKEN;}
+ globalThis.workbenchBackupTheme={
+  read(){const file=path.join(app.getPath('userData'),'workbench-themes.json');return fs.existsSync(file)?fs.readFileSync(file,'utf8'):null;},
+  write(value){const parsed=JSON.parse(value);if(!Array.isArray(parsed.custom)||typeof parsed.active!=='string')throw Error('Invalid theme');
+   const file=path.join(app.getPath('userData'),'workbench-themes.json');fs.mkdirSync(path.dirname(file),{recursive:true});
+   fs.writeFileSync(file+'.tmp',value,{mode:0o600});fs.renameSync(file+'.tmp',file);}
+ };
  const {startServer,recoverInterface}=await import('../server/index.mjs');
  server=startServer(app.isPackaged?4318:undefined);
  await new Promise((resolve,reject)=>{if(server.listening)return resolve();server.once('listening',resolve);server.once('error',reject);});
@@ -166,6 +178,10 @@ async function create(){
  if(app.isPackaged)void startMobileServe();
  if(app.isPackaged){process.env.WORKBENCH_API_URL=desktopOrigin;}
  win=new electron.BrowserWindow({width:1500,height:950,minWidth:680,minHeight:480,backgroundColor:'#080808',icon:path.join(__dirname,'..','dist','icon-512.png'),...(process.platform==='win32'?{titleBarStyle:'hidden',titleBarOverlay:{color:'#080808',symbolColor:'#f0f0f0',height:32}}:{}),webPreferences:{preload:path.join(__dirname,'preload.cjs'),contextIsolation:true,nodeIntegration:false,sandbox:true}});
+ let unresponsiveAt=0;
+ win.on('unresponsive',()=>{unresponsiveAt=Date.now();diagnostics.log('renderer.unresponsive');});
+ win.on('responsive',()=>{if(unresponsiveAt)diagnostics.log('renderer.responsive',{durationMs:Date.now()-unresponsiveAt});unresponsiveAt=0;});
+ win.webContents.on('render-process-gone',(_event,details)=>diagnostics.log('renderer.gone',{reason:details.reason,exitCode:details.exitCode}));
  const recovery=async bundled=>{try{const answer=await dialog.showMessageBox(win,{type:'question',buttons:['Cancel','Restore'],defaultId:0,cancelId:0,message:bundled?'Restore the original Workbench interface?':'Restore the previous Workbench interface?',detail:'Projects, sessions and your editable draft will be retained.'});if(answer.response!==1)return;hide();recoverInterface({bundled});win.webContents.reloadIgnoringCache();}catch(e){dialog.showErrorBox('Recovery failed',e.message);}};
  const menu=Menu.getApplicationMenu();
  Menu.setApplicationMenu(Menu.buildFromTemplate([{label:'Workbench',submenu:[{label:'Restore previous interface',click:()=>recovery(false)},{label:'Restore original interface',accelerator:'CmdOrCtrl+Alt+R',click:()=>recovery(true)},{type:'separator'},{role:'quit'}]},...((menu?.items||[]).filter(i=>i.role!=='appMenu').map(i=>({label:i.label,submenu:i.submenu})))]));
@@ -209,9 +225,17 @@ async function create(){
   const result=await dialog.showSaveDialog(win,{defaultPath:filename,filters:[{name:'Markdown',extensions:['md']}]});
   if(!result.canceled&&result.filePath)await writeFile(result.filePath,text,'utf8');
  });
+ ipcMain.handle('solo-dev:save-invoice',async(event,name,bytes)=>{
+  if(!trusted(event)||typeof name!=='string'||!/^(?:INV-\d+|DRAFT)\.pdf$/.test(name)||!(bytes instanceof Uint8Array)||bytes.length>20000000)throw Error('Invalid invoice');
+  const result=await dialog.showSaveDialog(win,{defaultPath:name,filters:[{name:'PDF',extensions:['pdf']}]});
+  if(!result.canceled&&result.filePath)await writeFile(result.filePath,bytes);
+ });
+ ipcMain.handle('profile-backup:restart',event=>{
+  if(!trusted(event))throw Error('Access denied');
+  app.relaunch();quitting=true;app.exit(0);
+ });
  if(process.platform==='win32'){
   ipcMain.handle('speech:read',(event,text)=>trusted(event)?speakText(text):undefined);
-  ipcMain.on('speech:stop',event=>{if(trusted(event))stopSpeech();});
   win.on('closed',stopSpeech);
  }
  ipcMain.on('browser:navigate',(e,id,url,onlyIfMissing)=>{if(!trusted(e)||onlyIfMissing&&views.has(id))return;const u=validUrl(url);if(u)getView(id).webContents.loadURL(u).catch(()=>{});});
