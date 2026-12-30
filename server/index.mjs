@@ -45,7 +45,7 @@ import {directNodeShim} from './cli-spawn.mjs';
 import {projectOverview} from './project-overview.mjs';
 import {githubRepository,githubItems} from './github.mjs';
 import {publishRepository,gitCommand,githubGitEnvironment} from './github-publish.mjs';
-import {browseFolders,existingFolder,cloneProject,updateGitOrigin} from './project-sources.mjs';
+import {browseFolders,existingFolder,cloneProject,updateGitOrigin,inspectProjectFolder} from './project-sources.mjs';
 import {connectionService} from './connections.mjs';
 import {createWorkspace,digest} from './workspace.mjs';
 import {createFileManagement} from './file-management.mjs';
@@ -179,7 +179,12 @@ function safeFile(pid,relative=''){
  const target=path.resolve(base,relative);
  if(target!==base&&!target.startsWith(base+path.sep))throw Error('Outside project');
  let existing=target;
- while(!fs.existsSync(existing)){const parent=path.dirname(existing);if(parent===existing)throw Error('Invalid path');existing=parent;}
+ while(!fs.existsSync(existing)){
+  // A dangling link can point outside the project when a write creates its target.
+  try{fs.lstatSync(existing);throw Error('Invalid path');}
+  catch(error){if(error.code!=='ENOENT')throw error;}
+  const parent=path.dirname(existing);if(parent===existing)throw Error('Invalid path');existing=parent;
+ }
  const real=fs.realpathSync(existing);
  if(real!==base&&!real.startsWith(base+path.sep))throw Error('Outside project');
  return target;
@@ -396,6 +401,12 @@ function runSession(session,prompt,options={}){
    subagents,subagentGrant:grantSub,
    context:session.customAgent?.id==='seo'?Promise.resolve(context):linkedContext(prompt).then(links=>context+links).catch(()=>context),
    browserGrant:grant,browserService:agentBrowser,tabService:customTabs,onEvent:event=>{
+    if(event.type==='message_end'&&event.message?.role==='assistant'&&event.message.usage){
+     const usage=event.message.usage;
+     output.usage??={input:0,output:0,reportedCost:0};
+     for(const key of ['input','output'])if(Number.isFinite(usage[key])&&usage[key]>0)output.usage[key]+=usage[key];
+     if(Number.isFinite(usage.cost?.total)&&usage.cost.total>0)output.usage.reportedCost+=usage.cost.total;
+    }
     if(stream.consume(event)&&!timer)timer=setTimeout(flush,50);
    }});
   runs.set(session.id,turn);
@@ -877,6 +888,14 @@ export function startServer(port=Number(process.env.WORKBENCH_PORT||4317),{workA
     if(b.action==='stop')return json(res,200,previews.stop(b.projectId));
     if(b.action==='open')return json(res,200,await previews.open(b.projectId,typeof b.path==='string'?b.path:''));
     throw Error('Unknown project preview action');
+   }
+   if(route==='/api/projects/inspect'&&req.method==='POST')return json(res,200,inspectProjectFolder(b.path));
+   if(route==='/api/support/status'&&req.method==='GET'){
+    return json(res,200,{version:JSON.parse(fs.readFileSync(path.join(root,'package.json'),'utf8')).version,
+     platform:process.platform,architecture:process.arch,uptimeSeconds:Math.round(process.uptime()),
+     memoryMB:Math.round(process.memoryUsage().rss/1048576),runningTasks:runs.size,
+     pairedPhones:mobilePairing.list().length,
+     agents:agents.map(({id,name,installed})=>({id,name,installed}))});
    }
    if(route==='/api/state'&&req.method==='GET')return json(res,200,{...clientState(),agents,connections:connections.list(),version:JSON.parse(fs.readFileSync(path.join(root,'package.json'),'utf8')).version});
    if(route==='/api/settings/reference-files'&&req.method==='GET')return json(res,200,{limitMB:referenceFileLimit(db.settings),maxMB:maxReferenceFileMB});

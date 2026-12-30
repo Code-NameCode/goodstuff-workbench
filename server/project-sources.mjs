@@ -26,6 +26,29 @@ export function existingFolder(input){
  return directory;
 }
 
+export function inspectProjectFolder(input){
+ const directory=existingFolder(input);
+ const present=name=>fs.existsSync(path.join(directory,name));
+ const frameworks=[];
+ let scripts=[];
+ if(present('package.json')){
+  try{
+   const file=path.join(directory,'package.json');
+   if(fs.statSync(file).size<=1_000_000){
+    const pkg=JSON.parse(fs.readFileSync(file,'utf8'));
+    const deps={...pkg.dependencies,...pkg.devDependencies};
+    frameworks.push('Node.js');
+    for(const [key,label] of [['react','React'],['next','Next.js'],['vue','Vue'],['vite','Vite'],['express','Express']])if(deps[key])frameworks.push(label);
+    scripts=Object.keys(pkg.scripts||{}).slice(0,50);
+   }
+  }catch{}
+ }
+ if(present('pyproject.toml')||present('requirements.txt'))frameworks.push('Python');
+ if(present('Cargo.toml'))frameworks.push('Rust');
+ if(present('go.mod'))frameworks.push('Go');
+ return {frameworks,scripts,git:present('.git')};
+}
+
 export async function cloneProject(repository,destination){
  const repo=githubRepository(repository);
  if(fs.existsSync(destination))throw Error('The destination already exists. Choose a different parent folder.');

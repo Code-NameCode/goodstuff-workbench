@@ -15,8 +15,16 @@ export function createWorkAuth({check=workAccess}={}){
   if(!sameOrigin(req))return false;
   const id=cookie(req),entry=sessions.get(id);
   if(!entry||entry.expires<Date.now()){sessions.delete(id);return false;}
-  try{const status=await check(entry.token);if(!status?.allowed){sessions.delete(id);return false;}entry.verified=Date.now();return true;}
-  catch{sessions.delete(id);return false;}
+  // Concurrent requests for the same session share one live access check.
+  if(!entry.checking)entry.checking=(async()=>{
+   try{
+    const status=await check(entry.token);
+    if(sessions.get(id)!==entry)return false;
+    if(!status?.allowed||entry.expires<=Date.now()){sessions.delete(id);return false;}
+    entry.verified=Date.now();return true;
+   }catch{if(sessions.get(id)===entry)sessions.delete(id);return false;}
+  })().finally(()=>{delete entry.checking;});
+  return entry.checking;
  }
  async function establish(req,res,token){
   if(!sameOrigin(req)||typeof token!=='string'||token.length>8192)throw Error('Invalid account request.');
@@ -37,8 +45,12 @@ export function createWorkAuth({check=workAccess}={}){
  async function recheck(){
   for(const [id,s] of sessions){
    if(s.expires<=Date.now()){sessions.delete(id);continue;}
-   try{if(!(await check(s.token))?.allowed){sessions.delete(id);continue;}s.verified=Date.now();}
-   catch{sessions.delete(id);}
+   try{
+    const status=await check(s.token);
+    if(sessions.get(id)!==s)continue;
+    if(!status?.allowed){sessions.delete(id);continue;}
+    s.verified=Date.now();
+   }catch{if(sessions.get(id)===s)sessions.delete(id);}
   }
  }
  return {verify,establish,close,sameOrigin,active,recheck};

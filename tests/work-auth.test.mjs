@@ -32,6 +32,24 @@ test('offline checks fail closed',async()=>{
  await auth.establish(request(),{setHeader:(_,v)=>{cookie=v.split(';')[0];}},token);
  online=false;assert.equal(await auth.verify(request(cookie)),false);
 });
+
+test('concurrent access checks share work and cannot revive a logged-out session',async()=>{
+ let cookie,checks=0,release;
+ const auth=createWorkAuth({check:async()=>{
+  checks++;
+  if(checks===1)return {allowed:true};
+  return await new Promise(resolve=>{release=()=>resolve({allowed:true});});
+ }});
+ const response={setHeader:(_,value)=>{cookie=value.split(';')[0];}};
+ await auth.establish(request(),response,token);
+ const original=cookie;
+ const first=auth.verify(request(original)),second=auth.verify(request(original));
+ assert.equal(checks,2);
+ auth.close(request(original),response);
+ release();
+ assert.deepEqual(await Promise.all([first,second]),[false,false]);
+ assert.equal(await auth.verify(request(original)),false);
+});
 test('design samples keep semantic light colors and structural spacing',()=>{
  const tokens=[{name:'colors.dark.background',value:'#151515'},{name:'colors.light.background',value:'#ffffff'},
   {name:'colors.light.text',value:'#222222'},{name:'colors.light.surface',value:'#222222'},

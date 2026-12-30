@@ -26,6 +26,12 @@ export default function ProjectForm({submit,initial,api}){
  const [description,setDescription]=useState(initial?.description||''),[repository,setRepository]=useState(initial?.githubPublishRepo||'');
  const [appearanceType,setAppearanceType]=useState(initial?.appearance?.type||'default'),[color,setColor]=useState(initial?.appearance?.color||'#10b981'),[imageData,setImageData]=useState(null);
  const [source,setSource]=useState(window.workbenchDesktop?'local':'new'),[browsing,setBrowsing]=useState(false),[busy,setBusy]=useState(false),[error,setError]=useState('');
+ const [inspection,setInspection]=useState(null);
+ async function inspect(){
+  setError('');setInspection(null);
+  try{setInspection(await api('projects/inspect','POST',{path}));}
+  catch(failure){setError(failure.message);}
+ }
  async function browse(){
   setError('');
   try{
@@ -50,10 +56,12 @@ export default function ProjectForm({submit,initial,api}){
   </select></label>}
   {!initial&&source!=='new'&&<>
    <label>{source==='github'?'Destination parent folder (optional)':'Local folder'}<span className="folder-location">
-    <input required={source==='local'} value={path} onChange={event=>setPath(event.target.value)} placeholder={source==='github'?'Default projects folder':'Choose a folder path'}/>
+    <input required={source==='local'} value={path} onChange={event=>{setPath(event.target.value);setInspection(null);}} placeholder={source==='github'?'Default projects folder':'Choose a folder path'}/>
     {window.workbenchDesktop&&<button type="button" className="secondary" onClick={browse}><FolderOpen size={16}/> Browse</button>}
    </span></label>
    {browsing&&<FolderBrowser api={api} initial={path} onCancel={()=>setBrowsing(false)} onSelect={folder=>{setPath(folder);setBrowsing(false);}}/>}
+   {source==='local'&&<button type="button" className="secondary" disabled={!path.trim()} onClick={()=>void inspect()}>Inspect project folder</button>}
+   {source==='local'&&inspection&&<div role="status"><p>Detected {inspection.frameworks.join(', ')||'No recognized framework'} · {inspection.git?'Git repository':'No Git repository'}</p><p>Scripts {inspection.scripts.join(', ')||'None found'}</p></div>}
   </>}
   <label>Description<input value={description} onChange={event=>setDescription(event.target.value)}/></label>
   {(initial||source==='github'||source==='new'||source==='local')&&<label>GitHub repository {(!initial&&source==='github')?'':'(optional)'}

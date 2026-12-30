@@ -22,6 +22,8 @@ import ThemeSettings from './ThemeSettings.jsx';
 import {useThemes} from './useThemes.js';
 import ConnectionsPanel from './ConnectionsPanel.jsx';
 import DesktopSettings from './DesktopSettings.jsx';
+import SupportStatus from './SupportStatus.jsx';
+import UsageSummary from './UsageSummary.jsx';
 import ReferenceFileSettings from './ReferenceFileSettings.jsx';
 import ModelSelector from './ModelSelector.jsx';
 import {MessageMarkdown} from './DocumentPreview.jsx';
@@ -254,7 +256,21 @@ function App(){
  const currentScope=useRef(null);
  currentScope.current={projectId:project?.id??null,sessionId};
  const [branch,setBranch]=useState({projectId:null,name:null});
- useEffect(()=>{if(!project?.id)return;let live=true;const update=()=>api('git/branch?project='+encodeURIComponent(project.id)).then(v=>{if(live)setBranch({projectId:project.id,name:v.branch})}).catch(()=>{if(live)setBranch({projectId:project.id,name:null})});update();const timer=setInterval(update,5000);return()=>{live=false;clearInterval(timer)}},[project?.id,session?.status]);
+ useEffect(()=>{
+  if(!project?.id)return;
+  let live=true,loading=false;
+  const update=async()=>{
+   if(!live||loading||document.visibilityState==='hidden')return;
+   loading=true;
+   try{const value=await api('git/branch?project='+encodeURIComponent(project.id));if(live)setBranch({projectId:project.id,name:value.branch});}
+   catch{if(live)setBranch({projectId:project.id,name:null});}
+   finally{loading=false;}
+  };
+  void update();
+  const timer=setInterval(update,phone?30000:5000);
+  document.addEventListener('visibilitychange',update);
+  return()=>{live=false;clearInterval(timer);document.removeEventListener('visibilitychange',update);};
+ },[project?.id,session?.status,phone]);
  const branchLabel=branch.projectId===project?.id?(branch.name||'No Git'):'…';
  const pendingCount=inboxCounts(state.inbox||[]).review;
  const fail=e=>{setError(e.message||String(e));setTimeout(()=>setError(''),6000);};
@@ -633,6 +649,8 @@ function App(){
       {settingsSection==='Skills'&&<SkillsSettings api={api} fail={fail} onUse={()=>{newSession();addSkill('skill',project?.id);}}/>}
       {settingsSection==='Browser'&&<BrowserSettings home={browserHome} onSave={url=>{localStorage.setItem('wb-browser-home',JSON.stringify(url));setBrowserHome(url);}}/>}
       {settingsSection==='Runtime'&&<section><h2>Runtime</h2><p className="runtime-status"><i className={'dot '+(connected?'ok':'')}/>{connected?'Connected':'Disconnected'}</p><ReferenceFileSettings api={api}/></section>}
+      {settingsSection==='Runtime'&&<SupportStatus api={api} connected={connected}/>}
+      {settingsSection==='Runtime'&&<UsageSummary sessions={state.sessions} projects={state.projects}/>}
       {settingsSection==='Help'&&<HelpPanel/>}
       {settingsSection==='Info'&&<InfoPanel version={state.version}/>}
      </div></div>
