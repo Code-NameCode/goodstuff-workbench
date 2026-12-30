@@ -42,12 +42,15 @@ export function createSubagents({safeFile,findProject,providers,runPi=startPiTur
   const task=String(args?.task||'').trim(),paths=args?.paths||[];
   if(!task||task.length>8000||!Array.isArray(paths)||paths.length>8)throw Error('Provide a task and up to eight paths');
   if(g.active.size>=3||g.count>=8)throw Error('Subagent budget reached');
-  const context=contextFor(g.projectId,paths),id=randomUUID();
+  const id=randomUUID();
+  const emit=(status,detail='')=>g.onEvent?.({type:'subagent',id,label:'Subagent research',status,detail:detail.slice(0,12000)});
+  let context;
+  try{context=contextFor(g.projectId,paths);}
+  catch(error){emit('failed',task+'\n\n'+error.message);throw error;}
   const controller=new AbortController(),cancel=()=>controller.abort();
   const timer=setTimeout(cancel,120000);timer.unref?.();
   signal?.addEventListener('abort',cancel,{once:true});if(signal?.aborted)cancel();
   g.active.add(cancel);g.count++;
-  const emit=(status,detail='')=>g.onEvent?.({type:'subagent',id,label:'Subagent research',status,detail:detail.slice(0,12000)});
   emit('running',task);
   let temp,child,turn;
   const abort=()=>{turn?.kill();stop(child);};

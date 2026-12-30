@@ -1,5 +1,9 @@
 // Suggestions remain local and use project names, descriptions and session titles.
 const ideas=[
+ ['project-digest','Prepare a project progress digest','Summarize recent documented progress, open decisions and the next three actions. Cite the project files or notes you used.','project|progress|weekly|status|meeting|milestone'],
+ ['research-follow-up','Follow up on research gaps','Review research notes available in this project. List unanswered questions and identify sources worth checking. Flag any missing notes.','research|sources|report|evidence|findings'],
+ ['decision-log','Summarize decisions and next steps','Summarize decisions recorded in project notes and list open questions with suggested owners for review.','decision|roadmap|meeting|planning|handoff'],
+ ['release-readiness','Prepare a release readiness review','Summarize build, test, documentation and rollout readiness from the available evidence. Identify gaps for review.','release|deployment|rollout|version|ship'],
  ['test-review','Review failing tests','Review recent test failures and summarize likely causes and recommended fixes. Do not modify files.','test|spec|failure|failing|bug'],
  ['test-gaps','Find test coverage gaps','Inspect the project for important untested behavior and suggest focused tests. Do not modify files.','test|coverage|feature'],
  ['build-check','Check build health','Review the current build configuration and report build issues and suggested improvements.','build|compile|deploy|release'],
@@ -34,6 +38,13 @@ export function localDayNumber(date=new Date()){
  return Math.floor(Date.UTC(date.getFullYear(),date.getMonth(),date.getDate())/86400000);
 }
 
+function category(id){
+ if(/^(test|build|release)/.test(id))return 'delivery';
+ if(/^(docs|research|decision)/.test(id))return 'documentation';
+ if(/^(project|task|file|branch|workspace|issue)/.test(id))return 'progress';
+ return 'review';
+}
+
 export function dailyAutomationSuggestions({projects=[],sessions=[]}={},date=new Date(),preferredProjectId){
  const day=localDayNumber(date);
  const recent=[...sessions].sort((a,b)=>String(b.updated||b.created||'').localeCompare(String(a.updated||a.created||''))).slice(0,40);
@@ -48,7 +59,13 @@ export function dailyAutomationSuggestions({projects=[],sessions=[]}={},date=new
   const best=projectsRanked[0];
   return {id,title,prompt,projectId:best?.id,score:best?.score||0,activity:best?.activity||0};
  }).sort((a,b)=>b.score-a.score||b.activity-a.activity||a.id.localeCompare(b.id));
- // Rotate through the ranked pool each day without repeating a suggestion.
- const start=((day*4)%ranked.length+ranked.length)%ranked.length;
- return Array.from({length:4},(_,i)=>ranked[(start+i)%ranked.length]);
+ const selected=ranked[0]?.score>0?[ranked[0]]:[];
+ for(const group of ['progress','documentation','delivery','review']){
+  if(selected.some(idea=>category(idea.id)===group))continue;
+  const pool=ranked.filter(idea=>category(idea.id)===group);
+  const offset=['progress','documentation','delivery','review'].indexOf(group);
+  const index=((day+offset)%pool.length+pool.length)%pool.length;
+  selected.push(pool[index]);
+ }
+ return selected;
 }

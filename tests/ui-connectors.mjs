@@ -12,7 +12,7 @@ try{
  await page.locator('#startup-splash').waitFor({state:'hidden',timeout:20000});
  await page.getByRole('button',{name:'Workspace tools'}).click();
  await page.getByRole('button',{name:'Connections',exact:true}).click();
- for(const name of ['GitHub','Gmail','Google Drive','Google Calendar','OneDrive','Canva'])await page.getByRole('heading',{name,exact:true}).waitFor();
+ for(const name of ['GitHub','Gmail','Google Drive','Google Calendar','YouTube Music','OneDrive','Canva'])await page.getByRole('heading',{name,exact:true}).waitFor();
  const github=page.locator('.connector-card').filter({has:page.getByRole('heading',{name:'GitHub',exact:true})});
  await github.getByRole('button',{name:'Connect',exact:true}).click();
  await github.getByLabel('GitHub personal access token').waitFor();
@@ -23,6 +23,7 @@ try{
  await card.getByLabel(/OAuth client secret/).fill('test-secret');
  await card.getByRole('button',{name:'Save configuration'}).click();
  await card.getByText('Ready to connect').waitFor();
+ await card.getByRole('button',{name:'Sign in via browser'}).waitFor();
  await card.getByRole('button',{name:'Configure'}).click();
  assert.equal(await card.getByLabel('OAuth client ID').inputValue(),'test-client');
  assert.equal(await card.getByLabel(/OAuth client secret/).inputValue(),'');

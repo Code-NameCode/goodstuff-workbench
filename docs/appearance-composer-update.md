@@ -6,6 +6,8 @@ The background logo keeps its existing SVG glow and follows the current accent, 
 
 The desktop plus menu includes file uploads, available skills, connected integrations, and all six Library sections. Unconnected integrations are omitted. Saved prompts insert editable text. Other saved entries become removable selections; the host resolves and copies their content into the session when sending. These snapshots remain available even if the Library entry changes. Saved file selections have a separate 24 MB total limit and do not pass through the browser's 2.5 MB upload limit.
 
+Files referenced from a project with `@` or **Send to Agent** have a 5 MB default size limit. Change it under **Settings → Runtime → Project references**. Workbench sends a bounded excerpt and the project file location for large references.
+
 Provider setup now uses a provider chooser, connection details, and model selection on desktop and standalone Android. Model discovery runs only after Load models is pressed. Custom protocols, endpoints, and headers remain available under Advanced. Editing preserves stored credentials when left blank.
 
 New sessions are inserted into local state immediately and retained until a server snapshot acknowledges them. State refreshes begun before a newer update are ignored. A completed creation request also respects navigation that happened while it was pending.

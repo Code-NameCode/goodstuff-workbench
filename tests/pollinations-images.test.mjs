@@ -40,7 +40,7 @@ test('host route stores image in chat and project and serves a download',async()
  const originalFetch=globalThis.fetch;
  globalThis.fetch=async(input,options)=>String(input).startsWith('https://image.pollinations.ai/')
   ?new Response(png,{headers:{'content-type':'image/png'}}):originalFetch(input,options);
- const {startServer}=await import('../server/index.mjs');
+ const {startServer}=await import('./work-server-fixture.mjs');
  const server=startServer(0);await new Promise(r=>server.once('listening',r));
  const base='http://127.0.0.1:'+server.address().port;
  async function post(route,data){const r=await originalFetch(base+'/api/'+route,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(data)});assert.ok(r.ok,await r.clone().text());return r.json();}

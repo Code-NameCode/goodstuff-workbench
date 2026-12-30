@@ -36,6 +36,8 @@ function summary(events,now){
  return lines.join(' · ')||plural(events.length,'step');
 }
 function activeLabel(events){
+ const children=events.filter(item=>item.type==='subagent'&&item.status==='running').length;
+ if(children)return 'Running '+children+' subagent'+(children===1?'':'s')+'…';
  const event=events.findLast(item=>item.status==='running')||events.at(-1);
  if(!event)return 'Working…';
  if(event.permissionId)return 'Permission required';
@@ -51,7 +53,7 @@ function ActivityItem({event,onPermission}){
  async function decide(decision){setPending(true);try{await onPermission(event.permissionId,decision);}finally{setPending(false);}}
  const Icon=event.type==='subagent'?Users:event.type==='thinking'?Brain:event.label==='Command'?Terminal:Wrench;
  return <details className={'agent-event '+event.type} open={open} onToggle={e=>setOpen(e.currentTarget.open)}>
-  <summary><Icon size={14} aria-hidden="true"/><span>{event.label}</span>
+  <summary><Icon size={14} aria-hidden="true"/><span>{event.label}{event.type==='subagent'&&event.status==='failed'?' · Failed':''}</span>
    {event.status==='running'?<AgentSpinner/>:event.status==='failed'?<TriangleAlert size={13} aria-label="Failed"/>:<Check size={13} aria-label="Completed"/>}
   </summary>
   {event.detail&&<pre>{event.detail}</pre>}

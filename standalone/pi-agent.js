@@ -72,7 +72,7 @@ export async function runPiChat(connection,history,signal,onUpdate,services={}){
  try{
   if(signal?.aborted)throw signal.reason||Error('Request cancelled.');
   const last=history.at(-1);
-  await agent.prompt(last.content+(last.referenceContext||''),last.images);
+  await agent.prompt(last.content+(last.referenceContext||'')+(services.recall||''),last.images);
   const reply=agent.state.messages.findLast(m=>m.role==='assistant');
   if(reply?.stopReason==='error'||reply?.stopReason==='aborted')throw Error(reply.errorMessage||'The provider request stopped.');
   if(!output.text.trim())throw Error('The model returned no text.');

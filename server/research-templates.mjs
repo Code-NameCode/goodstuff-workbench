@@ -5,6 +5,7 @@ export const researchModes = [
  {id:'deep',name:'Deep Research',rounds:3,queries:4,documents:15},
  {id:'extended',name:'Enhanced Research',rounds:5,queries:5,documents:25}
 ];
+export const enhancedHeader='![Goodstuff Work: Enhanced Research](enhanced-banner.svg)';
 export const legacyExtendedMarkdown=['![Goodstuff Work: Extended Research](extended-banner.svg)','**{{title}}**<br>\nPrepared for {{prepared_for}} by {{author}} on {{date}}','> [!NOTE]\n> **Executive summary**<br>\n> {{summary}}','## 💰 Budget\n\n{{budget}}','## 🧩 Workstreams\n\n{{workstreams}}','## ⚠️ Options and risks\n\n{{risks}}','<details>\n<summary><b>Evidence and open questions</b></summary>\n\n{{sources}}\n\n{{questions}}\n\n</details>','---\n\n<sub>Goodstuff Work · {{confidentiality}}</sub>'].join('\n\n');
 const layouts={
  quick:{
@@ -17,7 +18,7 @@ const layouts={
  },
  extended:{
   sections:[['summary','Executive summary','Summarize the objective, conclusion and supported recommendation.'],['question','Research objective',''],['workstreams','Key findings','Group verified findings by theme.'],['risks','Options and risks','Identify supported options, risks and assumptions.'],['next_steps','Recommended actions',''],['method','Methodology',''],['limitations','Limitations',''],['sources','References',''],['questions','Open questions',''],['budget','Research resource usage','']],
-  markdown:['# {{title}}','**Research report**  \nPrepared for {{prepared_for}} · {{author}} · {{date}}  \n{{confidentiality}}','---','## Executive summary\n\n{{summary}}','## Research objective\n\n{{question}}','## Findings and analysis\n\n{{workstreams}}','## Options and risks\n\n{{risks}}','## Recommended actions\n\n{{next_steps}}','## Methodology\n\n{{method}}','## Limitations\n\n{{limitations}}','## References\n\n{{sources}}','## Open questions\n\n{{questions}}','<details>\n<summary>Appendix · Research resource usage</summary>\n\n{{budget}}\n\n</details>'].join('\n\n')
+  markdown:[enhancedHeader,'# {{title}}','**Research report**  \nPrepared for {{prepared_for}} · {{author}} · {{date}}  \n{{confidentiality}}','---','## Executive summary\n\n{{summary}}','## Research objective\n\n{{question}}','## Findings and analysis\n\n{{workstreams}}','## Options and risks\n\n{{risks}}','## Recommended actions\n\n{{next_steps}}','## Methodology\n\n{{method}}','## Limitations\n\n{{limitations}}','## References\n\n{{sources}}','## Open questions\n\n{{questions}}','<details>\n<summary>Appendix · Research resource usage</summary>\n\n{{budget}}\n\n</details>'].join('\n\n')
  }
 };
 const special=new Set(['sources','scope','limitations','questions']);

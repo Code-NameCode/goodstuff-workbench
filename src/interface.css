@@ -37,11 +37,19 @@
 @media(pointer:coarse){.project-pin{opacity:1;width:40px;height:40px}}
 .sidebar .profile-row .avatar,.top-avatar .avatar{background:var(--selected);border-color:var(--line);color:var(--accent)}
 .sidebar .profile-row{padding-block:4px}
+.sidebar .sidebar-tools{padding-top:0}
 .workspace-tools{position:relative}
-.side-footer .tools-trigger{width:100%;min-height:28px;padding:4px 6px;font-size:calc(12px * var(--font-scale, 1))}
-.tools-trigger span{flex:1}
-.workspace-tool-menu{position:absolute;bottom:100%;left:0;right:0;z-index:25;background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:4px;box-shadow:0 9px 24px #0005}
+.workspace-tools .tools-trigger{width:100%;min-height:28px;padding:4px 6px;font-size:calc(12px * var(--font-scale, 1))}
+.workspace-tools .tools-trigger span{flex:1}
+.workspace-tool-menu{position:absolute;bottom:100%;left:0;right:0;z-index:25;max-height:min(60vh,520px);overflow-y:auto;background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:4px;box-shadow:0 9px 24px #0005}
 .workspace-tool-menu button{width:100%;min-height:27px;font-size:calc(12px * var(--font-scale, 1));padding:4px 6px}
+.sidebar-customization section+section{margin-top:16px}
+.sidebar-customization h3{margin:0 0 6px}
+.sidebar-customization ul{list-style:none;margin:0;padding:0}
+.sidebar-customization li{display:flex;align-items:center;gap:4px;padding-block:3px;border-bottom:1px solid var(--line)}
+.sidebar-customization li>span{flex:1;min-width:0;overflow-wrap:anywhere}
+.sidebar-customization li button{flex:none}
+.sidebar-customization .secondary{display:inline-flex;align-items:center;gap:5px}
 .main{border:0;border-radius:0}
 .topbar,.dock-bar{height:37px;padding-inline:7px;gap:4px;background:var(--bg);border-radius:0}
 .icon-btn{width:26px;height:26px;border-radius:5px}
@@ -250,6 +258,19 @@
  .composer .send-btn,.composer-context>.icon-btn{width:44px;height:44px;min-width:44px}
  .composer .picker-trigger,.composer-context>.icon-btn{min-height:44px}
  .topbar button,.dock-bar button,.settings-layout button,.compose-tools button,.quick-actions button{touch-action:manipulation}
+ .app :is(.topbar,.dock-bar,.sidebar .brand){height:56px;min-height:56px}
+ .app :is(.topbar,.dock-bar,.sidebar .brand)>.mobile-panel-toggle{width:52px;height:52px;min-width:52px;min-height:52px;flex:none}
+ .app .mobile-panel-toggle svg{width:22px;height:22px}
+ .sidebar-customization li .icon-btn{width:44px;height:44px}
+ .sidebar-customization li .secondary{min-height:44px}
+}
+@media(max-width:760px),(hover:none) and (pointer:coarse){
+ .chat-page.fresh::before{
+  --glow-viewport-height:var(--mobile-background-height,100svh);
+  --glow-size:min(600px,100vw,max(130px,var(--glow-viewport-height) - 200px));
+  background-size:var(--glow-size) auto;
+  background-position:center calc((var(--glow-viewport-height) - 56px - var(--glow-size)) * .39)
+ }
 }
 .composer .skill-strip button{color:var(--accent)}
 .model-star[aria-pressed=true]{color:var(--accent)}
@@ -286,5 +307,3 @@
 .project-picker-icon :is(svg,img){width:13px;height:13px}
 .project-picker-chevron{width:11px;height:11px}
 @media(pointer:coarse){.project-picker-trigger{min-height:32px}}
-
-.side-footer .tools-trigger[aria-current="page"]{background:var(--selected);color:var(--text)}

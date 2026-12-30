@@ -6,7 +6,7 @@ import path from 'node:path';
 test('workspace API creates projects, sessions, schedules and restricts file paths',async()=>{
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'workbench-test-'));
  process.env.WORKBENCH_DATA=dir;
- const {startServer}=await import('../server/index.mjs');
+ const {startServer}=await import('./work-server-fixture.mjs');
  const server=startServer(0);
  await new Promise(r=>server.once('listening',r));
  const base='http://127.0.0.1:'+server.address().port;

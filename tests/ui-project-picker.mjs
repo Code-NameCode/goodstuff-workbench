@@ -19,7 +19,7 @@ try{
  assert.match(await page.getByRole('button',{name:'Project',exact:true}).innerText(),/Beta/);
  await page.getByRole('button',{name:'Project',exact:true}).click();
  await page.keyboard.press('Escape');assert.equal(await page.getByRole('textbox',{name:'Find a project'}).count(),0);
- await page.locator('.sidebar').getByRole('button',{name:'Self edit',exact:true}).click();
+ await page.getByRole('button',{name:'Workspace tools',exact:true}).click(); await page.locator('.sidebar').getByRole('button',{name:'Self edit',exact:true}).click();
  await page.getByRole('button',{name:'Enable & edit'}).waitFor();
  await page.getByText('Workbench source folder',{exact:true}).waitFor();
  console.log('Project picker and Self edit navigation passed.');

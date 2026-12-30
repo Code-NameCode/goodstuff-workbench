@@ -24,7 +24,7 @@ try{
  const status=async()=>(await api('self/status')).data;
  const wait=async(fn)=>{for(let i=0;i<240;i++){const v=await fn();if(v)return v;await new Promise(r=>setTimeout(r,250))}throw Error('Timed out: '+JSON.stringify(await status()));};
  const assertSource=async()=>assert.equal(await p.locator('.sidebar').evaluate(el=>Math.round(el.getBoundingClientRect().width)),240);
- await p.locator('.nav button').filter({hasText:'Self edit'}).click();
+ await p.getByRole('button',{name:'Workspace tools',exact:true}).click(); await p.getByRole('navigation',{name:'Workspace tools'}).getByRole('button',{name:/Self edit/}).click();
  await p.getByRole('button',{name:'Enable & edit'}).click();
  await p.locator('.self-session-notice').waitFor();await p.getByRole('heading',{name:'New session',exact:true}).waitFor();await assertSource();
  await p.locator('.project-picker .picker-trigger').filter({hasText:'main'}).waitFor();
@@ -43,7 +43,7 @@ try{
  await p.getByRole('textbox',{name:'Message'}).press('Control+Enter');
  const ready=await wait(async()=>{const s=await status();if(s.status==='failed')throw Error(s.error+'\n'+s.log);return s.status==='ready'&&s});
  assert(ready.candidate.files.some(x=>x.path==='src/main.jsx'));assert(ready.candidate.files.some(x=>x.path==='src/workspace.css'));assert.equal(ready.active,null);await assertSource();
- await p.locator('.nav button').filter({hasText:'Inbox'}).click();
+ await p.getByRole('button',{name:'Workspace tools',exact:true}).click(); await p.getByRole('navigation',{name:'Workspace tools'}).getByRole('button',{name:/Inbox/}).click();
  await p.locator('.review-card').filter({hasText:'Interface update ready'}).getByRole('button',{name:'Review & apply'}).click();
  await p.getByRole('button',{name:'Apply & reload'}).waitFor();await p.screenshot({path:'screenshots/v7/Workbench-Zinc-Self-Edit-Review.png'});
  const diff=await api('self/diff?id='+ready.candidate.id+'&path=src%2Fmain.jsx');assert.match(diff.data.modified,/<h1>Build something<\/h1>/);assert.match(diff.data.original,/<h1>New session<\/h1>/);
@@ -57,7 +57,7 @@ try{
  // Verify compilation failures never replace the active interface.
  await p.getByRole('textbox',{name:'Message'}).fill('break compilation');await p.getByRole('textbox',{name:'Message'}).press('Control+Enter');
  await wait(async()=>{const s=await status();return s.status==='failed'&&s});assert.equal((await status()).active,ready.candidate.id);
- await p.locator('.nav button').filter({hasText:'Self edit'}).click();await p.getByText('Build did not pass').waitFor();
+ await p.getByRole('button',{name:'Workspace tools',exact:true}).click(); await p.getByRole('navigation',{name:'Workspace tools'}).getByRole('button',{name:/Self edit/}).click();await p.getByText('Build did not pass').waitFor();
  await p.screenshot({path:'screenshots/v7/Workbench-Self-Edit-Build-Failed.png'});
  await p.getByRole('button',{name:'Restore original'}).click();await Promise.all([p.waitForEvent('domcontentloaded'),p.getByRole('button',{name:'Restore interface',exact:true}).click()]);
  await p.locator('.new-session').click();await p.getByRole('heading',{name:'New session',exact:true}).waitFor();await assertSource();assert.equal((await status()).active,null);

@@ -8,7 +8,7 @@ import {createTriggers} from '../server/triggers.mjs';
 test('archive hides a project, preserves its pin and appearance, and skips missed schedules',async()=>{
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'workbench-archive-'));
  process.env.WORKBENCH_DATA=dir;
- const {startServer}=await import('../server/index.mjs');
+ const {startServer}=await import('./work-server-fixture.mjs');
  const server=startServer(0);await new Promise(resolve=>server.once('listening',resolve));
  const base='http://127.0.0.1:'+server.address().port+'/api/';
  const request=async(route,method='GET',data)=>{const response=await fetch(base+route,{method,headers:{'Content-Type':'application/json'},...(data?{body:JSON.stringify(data)}:{})});return {status:response.status,value:await response.json()};};

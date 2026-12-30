@@ -29,7 +29,7 @@ server.listen(0,'127.0.0.1',()=>console.log('server listening on http://127.0.0.
  if(process.platform==='win32')fs.writeFileSync(path.join(bin,'opencode.cmd'),'@"'+process.execPath+'" "%~dp0fixture.cjs" %*\r\n');
  else fs.writeFileSync(path.join(bin,'opencode'),'#!/usr/bin/env node\n'+fixture,{mode:0o755});
  const oldPath=process.env.PATH;process.env.PATH=bin+path.delimiter+oldPath;process.env.WORKBENCH_DATA=path.join(dir,'data');
- const {startServer}=await import('../server/index.mjs');const server=startServer(0);await new Promise(r=>server.once('listening',r));
+ const {startServer}=await import('./work-server-fixture.mjs');const server=startServer(0);await new Promise(r=>server.once('listening',r));
  const base='http://127.0.0.1:'+server.address().port,ws=new WebSocket(base.replace('http:','ws:')+'/ws'),updates=[];
  try{
   await new Promise((resolve,reject)=>{ws.once('open',resolve);ws.once('error',reject);});

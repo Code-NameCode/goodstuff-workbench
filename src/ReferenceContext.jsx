@@ -23,4 +23,8 @@ export function ReferenceMenu({menu,close}){
  if(!menu)return null;
  return <><div className="context-dismiss" onMouseDown={close}/><div className="reference-menu" role="menu" style={{left:Math.min(menu.x,window.innerWidth-224),top:Math.min(menu.y,window.innerHeight-110)}}><button ref={ref} role="menuitem" onClick={()=>{bus.publish(menu.draft).catch(()=>{});close()}}><AtSign size={16}/>Send to Agent</button><button role="menuitem" onClick={()=>{bus.publish(menu.draft,false).catch(()=>{});close()}}><Link2 size={16}/>Save reference</button></div></>
 }
-export function selectionDraft({projectId,kind='file',path,startLine,endLine,text,title,locator={}}){return {projectId,kind,title:title||path+(startLine?' · L'+startLine+(endLine!==startLine?'–'+endLine:''):''),locator:{...locator,...(path?{path}:{}),...(startLine?{startLine,endLine}:{} )},text}}
+export function selectionDraft({projectId,kind='file',path,startLine,endLine,text,title,locator={}}){
+ const wholeFileExcerpt=path&&!startLine&&['file','artifact'].includes(kind)&&text?.length>80000;
+ return {projectId,kind,title:title||path+(startLine?' · L'+startLine+(endLine!==startLine?'–'+endLine:''):''),locator:{...locator,...(path?{path}:{}),...(startLine?{startLine,endLine}:{}),...(wholeFileExcerpt?{excerpt:true}:{})},
+  text:wholeFileExcerpt?'Excerpt:\n'+text.slice(0,7500):text};
+}

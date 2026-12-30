@@ -13,7 +13,7 @@ let s='';process.stdin.on('data',b=>s+=b);process.stdin.on('end',()=>{
  console.log(JSON.stringify({type:'item.completed',item:{type:'agent_message',text:process.argv.includes('resume')?'Resumed '+s:'Hello '+s}}));
 });`);fs.chmodSync(path.join(bin,'codex'),0o755);
  process.env.WORKBENCH_TEST_ARGS=path.join(dir,'args.json');process.env.PATH=bin+path.delimiter+process.env.PATH;process.env.WORKBENCH_DATA=path.join(dir,'data');
- const {startServer}=await import('../server/index.mjs');const server=startServer(0);await new Promise(r=>server.once('listening',r));
+ const {startServer}=await import('./work-server-fixture.mjs');const server=startServer(0);await new Promise(r=>server.once('listening',r));
  const base='http://127.0.0.1:'+server.address().port+'/api/';
  const get=async()=>await (await fetch(base+'state')).json();
  const post=async(p,b)=>await (await fetch(base+p,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b)})).json();

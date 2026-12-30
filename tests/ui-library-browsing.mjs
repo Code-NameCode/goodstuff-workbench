@@ -34,14 +34,14 @@ try{
  for(let i=0;i<24;i++)await api('library',{kind:'prompts',title:'Fixture '+String(i).padStart(2,'0'),content:('Preview '+i+'\n').repeat(100)});
  await api('library',{kind:'templates',title:'Rendered fixture',content:{html:'<!doctype html><html><head></head><body><button id="sample">Before</button></body></html>',css:'#sample{color:rgb(12, 34, 56)}',js:"document.getElementById('sample').textContent='After';"}});
  await api('custom-agents',{name:'Long description',description:'A long description '.repeat(15),instructions:'Review documents.'});
- const nav=page.getByRole('navigation',{name:'Workspace navigation'});
+ await page.getByRole('button',{name:'Workspace tools',exact:true}).click(); const nav=page.getByRole('navigation',{name:'Workspace tools'});
  await nav.getByRole('button',{name:'Custom Agents'}).click();
  const cards=page.getByRole('navigation',{name:'Custom agents'}).getByRole('button');
  await cards.first().waitFor();
  const sizes=await cards.evaluateAll(els=>els.map(el=>el.getBoundingClientRect().height));
  assert.equal(new Set(sizes).size,1);
  assert.equal(await page.locator('.custom-agent-list small').last().evaluate(el=>getComputedStyle(el).whiteSpace),'nowrap');
- await nav.getByRole('button',{name:'Library',exact:true}).click();
+ await page.getByRole('button',{name:'Workspace tools',exact:true}).click(); await nav.getByRole('button',{name:'Library',exact:true}).click();
  await page.getByRole('navigation',{name:'Library sections'}).getByRole('button',{name:'Prompt Library'}).click();
  await page.getByRole('button',{name:/Fixture 00/}).waitFor();
  await page.locator('.library-list-pane .library-items').evaluate(el=>el.scrollTop=el.scrollHeight);

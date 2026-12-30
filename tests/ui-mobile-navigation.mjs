@@ -7,19 +7,65 @@ import path from 'node:path';
 const dir=fs.mkdtempSync(path.join(os.tmpdir(),'wb-mobile-navigation-'));
 process.env.WORKBENCH_DATA=dir;
 process.env.WORKBENCH_VAULT_KEY=Buffer.alloc(32,1).toString('base64');
-const {startServer}=await import('../server/index.mjs');
+fs.writeFileSync(path.join(dir,'workspace.json'),JSON.stringify({
+ projects:[{id:'phone',name:'Phone project',path:dir}],sessions:[],schedules:[],tabs:[],settings:{},connections:[]
+}));
+const {startServer,authenticateWorkPage}=await import('./work-server-fixture.mjs');
 const server=startServer(0);await new Promise(r=>server.once('listening',r));
 let browser;
 try{
  browser=await chromium.launch({executablePath:'C:/Program Files/Google/Chrome/Application/chrome.exe',headless:true});
- const page=await browser.newPage({viewport:{width:390,height:800},userAgent:'Mozilla/5.0 (Linux; Android 15) GoodstuffAndroid'});
+ const page=await browser.newPage({viewport:{width:360,height:800},hasTouch:true,userAgent:'Mozilla/5.0 (Linux; Android 15) GoodstuffAndroid'});
  const errors=[];page.on('pageerror',e=>errors.push(e.message));
+ await authenticateWorkPage(page);
  await page.goto('http://127.0.0.1:'+server.address().port);
  await page.waitForFunction(()=>typeof window.goodstuffBack==='function'&&typeof window.goodstuffImeInsets==='function');
  assert.equal(await page.locator('.mobile-chat-mark img').getAttribute('src'),'/brand-mark.svg');
  assert.equal(await page.evaluate(()=>window.goodstuffBack()),false);
  const shortcuts=page.getByRole('navigation',{name:'Mobile shortcuts'});
- await page.getByRole('textbox',{name:'Message'}).focus();
+ const composer=page.getByRole('textbox',{name:'Message'});
+ const glow=()=>page.locator('.chat-page.fresh').evaluate(el=>{
+  const style=getComputedStyle(el,'::before');
+  return [style.backgroundSize,style.backgroundPosition];
+ });
+ const initialGlow=await glow();
+ const initialComposer=await composer.boundingBox();
+ await composer.focus();
+ await page.setViewportSize({width:360,height:500});
+ await page.waitForFunction(()=>document.documentElement.style.getPropertyValue('--mobile-viewport-height')==='500px');
+ assert.deepEqual(await glow(),initialGlow);
+ assert((await composer.boundingBox()).y<initialComposer.y);
+ await composer.blur();
+ await page.setViewportSize({width:360,height:800});
+ await page.waitForFunction(()=>document.documentElement.style.getPropertyValue('--mobile-viewport-height')==='800px');
+ assert.deepEqual(await glow(),initialGlow);
+ const sidebarOpen=page.getByRole('button',{name:'Expand sidebar'});
+ const assertLarge=async button=>{
+  const size=await button.boundingBox();
+  assert(size.width>=52&&size.height>=52);
+  assert.equal(await button.locator('svg').evaluate(el=>el.getBoundingClientRect().width),22);
+ };
+ await assertLarge(sidebarOpen);
+ await sidebarOpen.click();
+ const sidebar=page.locator('.sidebar');
+ const sidebarClose=sidebar.getByRole('button',{name:'Collapse sidebar'});
+ await assertLarge(sidebarClose);
+ await sidebar.getByRole('button',{name:'Workspace tools',exact:true}).click();
+ await sidebar.getByRole('button',{name:'Customize sidebar'}).click();
+ const customize=page.getByRole('dialog',{name:'Customize sidebar'});
+ await customize.getByRole('button',{name:'Show Library in sidebar'}).click();
+ await customize.getByRole('button',{name:'Close',exact:true}).click();
+ await page.reload();
+ await sidebarOpen.click();
+ assert(await sidebar.getByRole('navigation',{name:'Sidebar tools'}).getByRole('button',{name:'Library',exact:true}).first().isVisible());
+ await sidebarClose.click();
+ const panelOpen=page.getByRole('button',{name:'Open workspace panel'});
+ await assertLarge(panelOpen);
+ await panelOpen.click();
+ const panelClose=page.getByRole('button',{name:'Collapse panel'});
+ await assertLarge(panelClose);
+ await panelClose.click();
+ await composer.focus();
  assert(await shortcuts.isVisible());
  await page.evaluate(()=>window.goodstuffImeInsets(30));
  assert.equal(await shortcuts.evaluate(el=>getComputedStyle(el).marginBottom),'-30px');
@@ -38,7 +84,7 @@ try{
  assert.equal(await page.evaluate(()=>window.goodstuffBack()),true);
  await page.waitForFunction(()=>window.goodstuffBack()===false);
  assert.deepEqual(errors,[]);
- console.log('Mobile branding, focused dock, IME overlap and paired Back navigation passed.');
+ console.log('Mobile background, composer, panel controls, sidebar preferences and paired Back navigation passed.');
 }finally{
  await browser?.close();server.closeAllConnections();await new Promise(r=>server.close(r));
  fs.rmSync(dir,{recursive:true,force:true});

@@ -79,7 +79,7 @@ test('rejects unsafe links and preserves records on invalid writes',t=>{
 test('host routes enforce channel and pairing access',async()=>{
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'wb-solo-api-'));
  process.env.WORKBENCH_DATA=dir;
- const {startServer}=await import('../server/index.mjs');
+ const {startServer}=await import('./work-server-fixture.mjs');
  const server=startServer(0);
  await new Promise(resolve=>server.once('listening',resolve));
  const port=server.address().port,local='127.0.0.1:'+port,remote='phone.example.ts.net:8443';

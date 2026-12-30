@@ -14,7 +14,7 @@ The three modes start with 1, 3 and 5 investigation rounds. Each has its own edi
 
 ## Your templates
 
-The default layouts use the supplied Goodstuff Work banners and report designs. Quick Research includes the answer, question, key facts, confidence and source table. Deep Research includes the summary, findings, verification log, disagreements and next steps. Extended Research includes the executive summary, budget, workstreams, options and risks, and expandable evidence and open questions.
+The default layouts use Goodstuff Work banners. Quick Research includes the answer, question, key facts, confidence and sources. Deep Research includes findings, a verification log, disagreements and next steps. Enhanced Research uses its branded header above the executive summary, objective, findings, options, recommendations, methodology, limitations, references and resource usage. Export with assets for an offline Markdown report with its banner.
 
 In **Settings & templates**, select a mode to edit its name, sections, instructions and Markdown layout. You can import a Markdown file. Use `{{title}}` once and each section placeholder once, including `{{sources}}`. Branded layouts also support `{{prepared_for}}`, `{{author}}`, `{{date}}` and `{{confidentiality}}`. Set the title, recipient, author and confidentiality under **Report details** before starting a run. Unspecified values remain labeled as such. Generic custom layouts support the metadata sections `scope`, `limitations` and `questions`. Rearrange placeholders to change the output order.
 

@@ -19,7 +19,7 @@ test('/skill creates a saved library entry through Pi and exposes it to the comp
   send({role:'assistant',content:text});send({},'stop');res.end('data: [DONE]\n\n');
  });
  await new Promise(resolve=>provider.listen(0,'127.0.0.1',resolve));
- const {startServer}=await import('../server/index.mjs');
+ const {startServer}=await import('./work-server-fixture.mjs');
  const server=startServer(0);await new Promise(resolve=>server.once('listening',resolve));
  const base='http://127.0.0.1:'+server.address().port;
  const api=async(route,method='GET',body)=>{

@@ -37,7 +37,7 @@ try{
  });
  await page.getByRole('button',{name:'diagram.svg ×'}).waitFor();
  await post('library',{kind:'designs',title:'Design fixture',content:'---\ncolors:\n  primary: "#123456"\n---\n# Design details\n\n| Name | Value |\n| --- | --- |\n| Space | 8 |'});
- await page.getByRole('navigation',{name:'Workspace navigation'}).getByRole('button',{name:'Library',exact:true}).click();
+ await page.getByRole('button',{name:'Workspace tools',exact:true}).click();await page.getByRole('navigation',{name:'Workspace tools'}).getByRole('button',{name:'Library',exact:true}).click();
  await page.getByRole('navigation',{name:'Library sections'}).getByRole('button',{name:'Designs.md'}).click();
  await page.getByRole('button',{name:/Design fixture/}).click();
  await page.getByText('colors.primary').waitFor();

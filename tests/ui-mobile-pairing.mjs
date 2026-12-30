@@ -20,7 +20,7 @@ try{
  const page=await browser.newPage();
  await page.addInitScript(()=>{window.workbenchDesktop={mobileUrl:async()=> 'https://computer.example.ts.net:8443/'};});
  await page.goto('http://127.0.0.1:'+port);
- await page.getByRole('button',{name:'Pair a phone'}).click();
+ await page.getByRole('button',{name:'Workspace tools',exact:true}).click(); await page.getByRole('button',{name:'Pair a phone'}).click();
  await page.getByRole('button',{name:'Show pairing QR code'}).click();
  const image=await page.getByRole('img',{name:'QR code to pair this phone'}).getAttribute('src');
  const png=PNG.sync.read(Buffer.from(image.split(',')[1],'base64'));

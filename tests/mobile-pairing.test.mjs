@@ -26,7 +26,7 @@ test('phones pair once, share desktop projects, and can be revoked separately',a
  process.env.WORKBENCH_DATA=dir;
  process.env.WORKBENCH_HOST='127.0.0.1';
  process.env.WORKBENCH_TOKEN='a'.repeat(64);
- const {startServer}=await import('../server/index.mjs');
+ const {startServer}=await import('./work-server-fixture.mjs');
  const server=startServer(0);
  await new Promise(resolve=>server.once('listening',resolve));
  const port=server.address().port;
@@ -59,6 +59,11 @@ test('phones pair once, share desktop projects, and can be revoked separately',a
   assert.equal((await desktopUpdate).type,'state');
   assert.equal((await phoneUpdate).type,'state');
   assert.equal((await request('/api/state')).data.projects[0].name,'From phone');
+  assert.equal((await request('/api/settings/reference-files')).data.limitMB,5);
+  assert.equal((await request('/api/settings/reference-files','POST',{limitMB:7},remoteHost,claimed.cookie)).status,200);
+  assert.equal((await request('/api/settings/reference-files')).data.limitMB,7);
+  assert.notEqual((await request('/api/settings/reference-files','POST',{limitMB:21})).status,200);
+  assert.equal((await request('/api/settings/reference-files')).data.limitMB,7);
   const second=await request('/api/mobile/pair/start','POST',{});
   const phoneB=await request('/api/mobile/pair/claim','POST',{code:second.data.code,name:'Phone B'},remoteHost);
   assert.equal(phoneB.status,200);

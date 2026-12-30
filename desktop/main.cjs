@@ -2,11 +2,16 @@ const {spawn,execFile}=require('node:child_process');
 const {writeFile}=require('node:fs/promises');
 const fs=require('node:fs');
 const electron = require('electron');
-const {app,ipcMain,WebContentsView,BrowserWindow,shell,safeStorage,Menu,dialog,Tray,clipboard} = electron;
+const {app,ipcMain,WebContentsView,BrowserWindow,shell,safeStorage,Menu,dialog,Tray,clipboard,Notification} = electron;
 const path=require('node:path');
+const existingUserData=app.getPath('userData');
+app.setName('Goodstuff-Work');
+app.setPath('userData',existingUserData);
 const {createPiperService}=require('./piper-service.cjs');
 const {startDiagnostics}=require('./diagnostics.cjs');
+const {createDesktopPreferences,loginFlag}=require('./preferences.cjs');
 let win,server,desktopOrigin,tray,quitting=false,mobileUrl='',mobileError='';
+let manualLaunchRequested=false,notificationTarget=null;
 const tailscalePath=process.platform==='win32'?'C:\\Program Files\\Tailscale\\tailscale.exe':'tailscale';
 function tailscale(args){return new Promise((resolve,reject)=>execFile(tailscalePath,args,{windowsHide:true,timeout:15000},(error,stdout)=>error?reject(error):resolve(stdout)));}
 function updateTray(){
@@ -111,6 +116,22 @@ function speakText(text){
 }
 async function create(){
  const diagnostics=startDiagnostics(app);
+ if(process.platform==='win32')app.setAppUserModelId('local.workbench.agent');
+ const preferences=createDesktopPreferences(app,diagnostics.log);
+ const notices=new Set();
+ globalThis.workbenchCompletion=({kind,id,projectId,title})=>{
+  if(process.platform!=='win32'||quitting||!preferences.allowsNotification(kind)||!Notification.isSupported())return;
+  const notification=new Notification({title,body:kind==='research'?'Open the report in Goodstuff Work.':'Open the conversation in Goodstuff Work.'});
+  notices.add(notification);
+  notification.once('click',()=>{
+   notificationTarget={kind,id,projectId};
+   win?.show();win?.focus();win?.webContents.send('completion:open');
+  });
+  notification.once('close',()=>notices.delete(notification));
+  notification.once('failed',(_event,error)=>{notices.delete(notification);diagnostics.log('notification.failed',{message:error});});
+  notification.show();
+  if(notices.size>32){const oldest=notices.values().next().value;notices.delete(oldest);oldest.close();}
+ };
  electron.crashReporter.start({uploadToServer:false,submitURL:'',compress:true});
  app.on('child-process-gone',(_event,details)=>diagnostics.log('process.gone',{type:details.type,reason:details.reason,exitCode:details.exitCode}));
  const speech=createPiperService(app.isPackaged?path.join(process.resourcesPath,'piper'):path.join(__dirname,'..','.build-cache','piper-runtime'),diagnostics.log);
@@ -123,6 +144,21 @@ async function create(){
  if(safeStorage.isEncryptionAvailable() && (process.platform!=='linux'||safeStorage.getSelectedStorageBackend()!=='basic_text'))globalThis.workbenchSecretStorage={
   encrypt:s=>safeStorage.encryptString(s),decrypt:b=>safeStorage.decryptString(b)
  };
+ const workSessionFile=path.join(app.getPath('userData'),'work-auth.enc');
+ ipcMain.handle('work-auth:read',event=>{
+  if(!trusted(event))throw Error('Access denied');
+  if(!fs.existsSync(workSessionFile))return null;
+  if(!globalThis.workbenchSecretStorage)throw Error('Secure account storage is unavailable.');
+  return safeStorage.decryptString(fs.readFileSync(workSessionFile));
+ });
+ ipcMain.handle('work-auth:write',(event,value)=>{
+  if(!trusted(event)||typeof value!=='string'||value.length>20000)throw Error('Access denied');
+  if(!value){if(fs.existsSync(workSessionFile))fs.unlinkSync(workSessionFile);return;}
+  if(!globalThis.workbenchSecretStorage)throw Error('Secure account storage is unavailable.');
+  fs.mkdirSync(path.dirname(workSessionFile),{recursive:true});
+  fs.writeFileSync(workSessionFile+'.tmp',safeStorage.encryptString(value),{mode:0o600});
+  fs.renameSync(workSessionFile+'.tmp',workSessionFile);
+ });
  globalThis.workbenchBrowser={
   list:()=>Array.from(views,([id,v])=>({id,url:v.webContents.getURL(),title:v.webContents.getTitle()})),
   async screenshot(raw,signal){
@@ -177,7 +213,13 @@ async function create(){
  tray.setToolTip('Goodstuff-Work');tray.on('double-click',()=>{win?.show();win?.focus();});updateTray();
  if(app.isPackaged)void startMobileServe();
  if(app.isPackaged){process.env.WORKBENCH_API_URL=desktopOrigin;}
- win=new electron.BrowserWindow({width:1500,height:950,minWidth:680,minHeight:480,backgroundColor:'#080808',icon:path.join(__dirname,'..','dist','icon-512.png'),...(process.platform==='win32'?{titleBarStyle:'hidden',titleBarOverlay:{color:'#080808',symbolColor:'#f0f0f0',height:32}}:{}),webPreferences:{preload:path.join(__dirname,'preload.cjs'),contextIsolation:true,nodeIntegration:false,sandbox:true}});
+ win=new electron.BrowserWindow({show:manualLaunchRequested||!preferences.startsInTray(process.argv),width:1500,height:950,minWidth:680,minHeight:480,backgroundColor:'#080808',icon:path.join(__dirname,'..','dist','icon-512.png'),...(process.platform==='win32'?{titleBarStyle:'hidden',titleBarOverlay:{color:'#080808',symbolColor:'#f0f0f0',height:32}}:{}),webPreferences:{preload:path.join(__dirname,'preload.cjs'),contextIsolation:true,nodeIntegration:false,sandbox:true}});
+ ipcMain.handle('desktop:settings',event=>{if(!trusted(event))throw Error('Access denied');return preferences.get();});
+ ipcMain.handle('desktop:set-setting',(event,key,value)=>{if(!trusted(event))throw Error('Access denied');return preferences.set(key,value);});
+ ipcMain.handle('completion:target',event=>{
+  if(!trusted(event))throw Error('Access denied');
+  const target=notificationTarget;notificationTarget=null;return target;
+ });
  let unresponsiveAt=0;
  win.on('unresponsive',()=>{unresponsiveAt=Date.now();diagnostics.log('renderer.unresponsive');});
  win.on('responsive',()=>{if(unresponsiveAt)diagnostics.log('renderer.responsive',{durationMs:Date.now()-unresponsiveAt});unresponsiveAt=0;});
@@ -213,6 +255,10 @@ async function create(){
   win.setTitleBarOverlay({color:background,symbolColor:text,height:32});
  });
  ipcMain.on('external:open',(e,url)=>{if(trusted(e)&&validUrl(url))shell.openExternal(url);});
+ ipcMain.handle('oauth:open-browser',(event,url)=>{
+  if(!trusted(event)||!validUrl(url)||new URL(url).protocol!=='https:')throw Error('Invalid sign-in link');
+  return shell.openExternal(url);
+ });
  ipcMain.handle('mobile:url',event=>{if(!trusted(event))throw Error('Access denied');return mobileUrl;});
  ipcMain.handle('project:choose-folder',async(event,initial)=>{
   if(!trusted(event))throw Error('Access denied');
@@ -253,7 +299,7 @@ async function create(){
  win.on('closed',()=>{for(const v of views.values())v.webContents.close();views.clear();win=null;active=null;});
 }
 if(app.requestSingleInstanceLock()){
- app.on('second-instance',()=>{win?.show();win?.focus();});
+ app.on('second-instance',(_event,argv)=>{if(!argv.includes(loginFlag)){manualLaunchRequested=true;win?.show();win?.focus();}});
  app.whenReady().then(create).catch(e=>{console.error(e);app.quit();});
 }else app.quit();
 app.on('before-quit',()=>{quitting=true;server?.close();});

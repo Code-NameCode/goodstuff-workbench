@@ -7,6 +7,11 @@
   text-decoration: underline;
   text-underline-offset: 3px;
 }
+.user-markdown { overflow-x: auto; }
+.user-markdown > div > :first-child { margin-top: 0; }
+.user-markdown > div > :last-child { margin-bottom: 0; }
+.user-markdown table { border-collapse: collapse; }
+.user-markdown :is(th,td) { border: 1px solid var(--line); padding: 4px 8px; }
 .chat-code-block {
   min-width: 0;
   margin: 16px 0;

@@ -26,6 +26,5 @@
 .message.user{--message-fade:var(--selected)}
 .message-toggle{border:0;background:transparent;color:var(--soft-text);font-size:calc(12px * var(--font-scale, 1));padding:4px 0;cursor:pointer}
 .message-toggle:hover{color:var(--accent)}
-.user-message-text{white-space:pre-wrap;overflow-wrap:anywhere}
 @media(prefers-reduced-motion:reduce){.agent-spinner,.activity-summary.working span{animation:none}}
 @media(hover:none) and (pointer:coarse){.activity-summary,.agent-event summary,.message-toggle{min-height:40px}}

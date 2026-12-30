@@ -33,7 +33,7 @@ test('references, exact editor deltas, review, PDF, headless webhook and watcher
  else console.log(JSON.stringify({type:'item.completed',item:{type:'agent_message',text:'Checked'}}));
  });`,{mode:0o755});
  process.env.PATH=bin+path.delimiter+process.env.PATH;process.env.WORKBENCH_DATA=path.join(dir,'data');process.env.WB_TEST_LOG=log;
- const {startServer}=await import('../server/index.mjs');const server=startServer(0);await new Promise(r=>server.once('listening',r));const base='http://127.0.0.1:'+server.address().port+'/api/';
+ const {startServer}=await import('./work-server-fixture.mjs');const server=startServer(0);await new Promise(r=>server.once('listening',r));const base='http://127.0.0.1:'+server.address().port+'/api/';
  async function req(route,method='GET',data,headers={}){const r=await fetch(base+route,{method,headers:{'Content-Type':'application/json',...headers},...(data?{body:JSON.stringify(data)}:{})});let v=await r.json();return {status:r.status,v}}
  const post=(route,b,headers)=>req(route,'POST',b,headers);const get=async(route)=>(await req(route)).v;
  async function until(fn){for(let i=0;i<180;i++){const s=await get('state');if(fn(s))return s;await new Promise(r=>setTimeout(r,50));}throw Error('Timed out waiting for workspace event')}

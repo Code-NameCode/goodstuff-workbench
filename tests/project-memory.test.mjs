@@ -33,3 +33,27 @@ test('memory is isolated, deduplicated, editable and can be disabled',()=>{
  assert.throws(()=>memory.update('b','add',{text:'API key is secret'}));
  assert.throws(()=>memory.get('missing'));
 });
+
+test('recalls the most recent completed conversation in the same project',()=>{
+ const {db,memory,writes}=fixture();
+ const record=(id,projectId,title,updated,reply,status='completed')=>({id,projectId,title,updated,status,messages:[
+  {role:'user',text:'Choose a release branch',attachments:[{text:'Hidden attachment'}]},
+  {role:'assistant',text:reply,events:[{text:'Hidden tool output'}]}
+ ]});
+ db.sessions=[
+  record('previous','a','Release decisions','2026-12-27','Use the juniper branch.\nAuthorization: Bearer private-value'),
+  record('older','a','Old branch','2026-12-26','Use the maple branch.'),
+  record('other','b','Another project','2026-12-29','Use the oak branch.'),
+  record('failed','a','Failed run','2026-12-29','Do not use this failure.','failed'),
+  record('current','a','Current session','2026-12-29','This session is excluded.')
+ ];
+ const context=memory.recall('a','current','What did we do in the previous session?');
+ assert.match(context,/Release decisions · 2026-12-27/);assert.match(context,/juniper/);
+ assert.doesNotMatch(context,/maple|oak|private-value|Hidden|excluded|Failed/);
+ assert.equal(writes(),0);
+ memory.update('a','toggle',{enabled:false});
+ assert.equal(memory.recall('a','current','What did we do last time?'),'');
+ memory.update('a','toggle',{enabled:true});
+ db.sessions=db.sessions.filter(session=>session.id!=='previous');
+ assert.match(memory.recall('a','current','What did we do last time?'),/maple/);
+});

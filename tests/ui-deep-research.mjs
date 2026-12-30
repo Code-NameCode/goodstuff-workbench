@@ -23,7 +23,7 @@ try{
  },{route,method,body});
  const project=await api('projects','POST',{name:'Research UI fixture'});
  await api('providers','POST',{id:'fixture',name:'Fixture',api:'openai-completions',baseUrl:'http://127.0.0.1:12345/v1',models:[{id:'model'}]});
- await page.getByRole('navigation',{name:'Workspace navigation'}).getByRole('button',{name:'Deep Research',exact:true}).click();
+ await page.getByRole('button',{name:'Workspace tools',exact:true}).click();await page.getByRole('navigation',{name:'Workspace tools'}).getByRole('button',{name:'Deep Research',exact:true}).click();
  await page.getByLabel('Research workspace').selectOption(project.id);
  await page.getByRole('button',{name:'Settings & templates'}).click();
  await page.getByLabel('Brave Search API key').fill('fixture-search-key');
@@ -59,13 +59,13 @@ try{
  await page.getByPlaceholder('What would you like to investigate?').fill('What is the evidence?');
  await page.getByRole('button',{name:'Start research'}).click();
  await page.getByText('Active agent · Evidence verifier').waitFor();
- await page.getByRole('navigation',{name:'Workspace navigation'}).getByRole('button',{name:'Inbox',exact:true}).click();
- await page.getByRole('navigation',{name:'Workspace navigation'}).getByLabel('1 research runs active').waitFor({timeout:25000});
+ await page.getByRole('button',{name:'Workspace tools',exact:true}).click();await page.getByRole('navigation',{name:'Workspace tools'}).getByRole('button',{name:'Inbox',exact:true}).click();
+ await page.getByRole('button',{name:'Workspace tools',exact:true}).click();await page.getByRole('navigation',{name:'Workspace tools'}).getByLabel('1 research runs active').waitFor({timeout:25000});
  report.status='completed';report.stage='Complete';
- await page.getByRole('navigation',{name:'Workspace navigation'}).getByRole('button',{name:/Deep Research/}).click();
+ await page.getByRole('navigation',{name:'Workspace tools'}).getByRole('button',{name:/Deep Research/}).click();
  await page.getByLabel('All research runs').selectOption(report.id);
  await page.getByRole('heading',{name:'Research result'}).waitFor();
- await page.getByAltText('Goodstuff Work research banner').waitFor();
+ await page.getByAltText('Goodstuff Work: Deep Research').waitFor();
  await page.waitForFunction(()=>{const image=document.querySelector('.research-banner');return image?.complete&&image.naturalWidth>0;});
  await page.getByText('Verified passages (1)').click();
  await page.getByText('A supporting passage.').waitFor();

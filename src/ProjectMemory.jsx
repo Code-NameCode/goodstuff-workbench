@@ -18,7 +18,7 @@ export default function ProjectMemory({projectId,memory,api,onChange}){
   <header><h2><Brain size={16} aria-hidden="true"/>Project memory</h2>
    <label className="repo-checkbox"><input type="checkbox" checked={current.enabled} disabled={busy} onChange={event=>update('toggle',{enabled:event.target.checked})}/> Learn and use memory</label>
   </header>
-  <p className="sub">Agents remember explicit preferences and corrections for this project. Review or remove anything here at any time.</p>
+  <p className="sub">Agents can recall earlier sessions in this project and use its saved preferences. Clear saved preferences here, or delete a session to remove it from future recall.</p>
   {error&&<p role="alert" className="overview-feedback">{error}</p>}
   {current.entries.length?<ul className="overview-list">{current.entries.map(entry=><li key={entry.id}>
    <span>{entry.text}<small>{entry.source==='learned'?'Learned from a session':'Added manually'}</small></span>
@@ -31,7 +31,7 @@ export default function ProjectMemory({projectId,memory,api,onChange}){
    <label>{editing?'Edit memory':'Add a preference or correction'}<textarea rows={2} maxLength={500} value={draft} onChange={event=>setDraft(event.target.value)} placeholder="For this project, prefer small focused changes."/></label>
    <div className="overview-controls"><button className="secondary" disabled={busy||!draft.trim()}><Plus size={14}/>{editing?'Save memory':'Add memory'}</button>
     {editing&&<button type="button" className="secondary" onClick={()=>{setEditing(null);setDraft('');}}>Cancel</button>}
-    {!!current.entries.length&&<button type="button" className="text-btn" disabled={busy} onClick={()=>{if(confirm('Clear all memory for this project?'))update('clear');}}>Clear memory</button>}
+    {!!current.entries.length&&<button type="button" className="text-btn" disabled={busy} onClick={()=>{if(confirm('Clear saved preferences and corrections for this project?'))update('clear');}}>Clear saved preferences</button>}
    </div>
   </form>
  </section>;

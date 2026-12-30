@@ -25,6 +25,26 @@ test('inbox separates old notifications from decisions and reads updates in bulk
  assert.deepEqual(inboxCounts(db.inbox),{review:1,updates:0});
 });
 
+test('Clear All dismisses only visible notifications and resolved history in scope',()=>{
+ const db={projects:[{id:'a'},{id:'b'},{id:'archive',archivedAt:'2026-12-29'}],inbox:[
+  {id:'notice',projectId:'a',kind:'run',status:'unread',key:'research:notice'},
+  {id:'resolved',projectId:'a',kind:'diff',status:'approved'},
+  {id:'approval',projectId:'a',kind:'diff',status:'pending'},
+  {id:'other',projectId:'b',kind:'run',status:'unread'},
+  {id:'hidden',projectId:'archive',kind:'run',status:'unread'}
+ ]};
+ let saves=0,broadcasts=0;
+ const workspace=createWorkspace({db,findProject:id=>db.projects.find(project=>project.id===id),safeFile:()=>'',changed:()=>saves++,broadcast:()=>broadcasts++});
+ assert.deepEqual(workspace.clearInbox('a'),{cleared:2});
+ assert.deepEqual(db.inbox.filter(item=>item.dismissedAt).map(item=>item.id),['notice','resolved']);
+ assert.deepEqual(inboxCounts(db.inbox),{review:1,updates:2});
+ assert.equal(workspace.card({projectId:'a',kind:'run',key:'research:notice'}).id,'notice');
+ assert.deepEqual(workspace.clearInbox('a'),{cleared:0});
+ assert.equal(saves,1);assert.equal(broadcasts,1);
+ assert.deepEqual(workspace.clearInbox(null),{cleared:1});
+ assert.equal(db.inbox.find(item=>item.id==='hidden').dismissedAt,undefined);
+});
+
 test('arbitrary links carry source text and report failures',async()=>{
  const url='https://example.org/guide';
  assert.deepEqual(promptLinks('Read [guide]('+url+') and '+url+'.'),[url]);

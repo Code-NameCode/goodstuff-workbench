@@ -1,7 +1,9 @@
 import ComposerAddMenu from './ComposerAddMenu.jsx';
 import React,{useState,useEffect,useRef,useCallback,useMemo,lazy,Suspense} from 'react';
 import {createRoot} from 'react-dom/client';
+import WorkAuthGate from './WorkAuthGate.jsx';
 import {useMobileSurface} from './mobileViewport.js';
+import {normalizeSidebarLayout, sidebarLayoutKey, SidebarCustomization} from './SidebarCustomization.jsx';
 import {reconcileSessions} from './session-state.js';
 import {House,Folder,BookOpen,Layers,Workflow,Plug,LayoutDashboard,FolderClosed,Cpu,Cable, Settings,Plus,PanelLeftClose,PanelLeftOpen,PanelRightClose,PanelRightOpen,Maximize2,Minimize2,Globe,TerminalSquare,FileCode,FileText,ChevronDown,ChevronRight,Search,MessageSquare,Clock,Activity,Square,ArrowUp,Paperclip,MoreHorizontal,GitBranch,FileDiff, X,RefreshCw,ExternalLink,Check,Play,Pause,Trash2,Monitor,PanelTop,FolderOpen,Command,ArrowLeft,ArrowRight,CalendarClock,Shield,Download,Code2,ListChecks,SlidersHorizontal,Inbox,Pin,PinOff,AtSign,Mail,FileBox,PanelLeft,PanelRight,Command as CommandIcon} from 'lucide-react';
 import './style.css';
@@ -19,6 +21,8 @@ import ProfilePhoto from './ProfilePhoto.jsx';
 import ThemeSettings from './ThemeSettings.jsx';
 import {useThemes} from './useThemes.js';
 import ConnectionsPanel from './ConnectionsPanel.jsx';
+import DesktopSettings from './DesktopSettings.jsx';
+import ReferenceFileSettings from './ReferenceFileSettings.jsx';
 import ModelSelector from './ModelSelector.jsx';
 import {MessageMarkdown} from './DocumentPreview.jsx';
 import GitHubPage from './GitHubPage.jsx';
@@ -67,7 +71,6 @@ import CustomAgentsWorkspace from './CustomAgentsWorkspace.jsx';
 import {MobileAttachMenu,MobileShortcuts} from './MobileComposerControls.jsx';
 import {FileSearch} from 'lucide-react';
 import {ReferenceContext,ReferenceChip,ReferenceButton,ReferenceMenu,useReferences,selectionDraft,dragReference,REF_MIME} from './ReferenceContext.jsx';
-import {finishStartup} from './startup.js';
 import CreateTab from './custom-tabs/CreateTab.jsx';
 import CustomTabPanel from './custom-tabs/CustomTabPanel.jsx';
 import {tabIcons} from './custom-tabs/registry.jsx';
@@ -77,9 +80,14 @@ const DiffEditor=lazy(()=>import('./Editor.jsx').then(m=>({default:m.DiffEditor}
 const uid=()=>crypto.randomUUID();
 const getStored=(key,fallback)=>{try{return JSON.parse(localStorage.getItem(key))??fallback;}catch{return fallback;}};
 async function api(url,method='GET',data){const r=await fetch('/api/'+url,{method,headers:{'Content-Type':'application/json'},...(data?{body:JSON.stringify(data)}:{})});const v=await r.json();if(!r.ok)throw Error(v.error||'Request failed');return v;}
-const nav=[['Home',House],['Projects',FolderClosed],['GitHub',GitBranch],['Agents',Cpu],['Automations',Workflow],['Deep Research',FileSearch],['Custom Agents',Layers],['Library',BookOpen],['Inbox',Inbox],['Connections',Cable]];
+const optionalSidebarTools=[
+ ['Home',House],['Automations',Workflow],['Deep Research',FileSearch],['Custom Agents',Layers],
+ ['Library',BookOpen],['Inbox',Inbox],['Self edit',Code2],['GitHub',GitBranch],['Agents',Cpu],
+ ['Connections',Cable],['Archived',FolderClosed],['Solo Dev',FileText],['Pair a phone',Monitor]
+];
+const sidebarToolNames=optionalSidebarTools.map(([name])=>name);
 const kinds=[['files','Files',Folder],['browser','Browser',Globe],['terminal','Terminal',TerminalSquare],['council','Council',MessageSquare],['review','Changes',FileDiff],['artifacts','Artifacts',FileBox],['activity','Activity',Activity]];
-function IconButton({icon:Icon,label,onClick,active=false,disabled=false}){return <button type="button" className={'icon-btn '+(active?'selected':'')} title={label} aria-label={label} onClick={onClick} disabled={disabled}><Icon size={17} strokeWidth={1.5}/></button>}
+function IconButton({icon:Icon,label,onClick,active=false,disabled=false,panelToggle=false}){return <button type="button" className={'icon-btn'+(active?' selected':'')+(panelToggle?' mobile-panel-toggle':'')} title={label} aria-label={label} onClick={onClick} disabled={disabled}><Icon size={17} strokeWidth={1.5}/></button>}
 function Modal({title,close,children}){return <div className="overlay" onMouseDown={close}><section className="modal" role="dialog" aria-modal="true" aria-label={title} onMouseDown={e=>e.stopPropagation()}><header><h2>{title}</h2><IconButton icon={X} label="Close" onClick={close}/></header>{children}</section></div>}
 function WorkbenchMark({size=24}){return <img src="/icon.svg" width={size} height={size} alt=""/>}
 
@@ -113,8 +121,7 @@ function browserHomeUrl(raw){
  return '';
 }
 function App(){
- useMobileSurface();
- useEffect(finishStartup,[]);
+ useMobileSurface({stableBackground:true});
  const themeSettings=useThemes();
  const [state,setState]=useState({projects:[],sessions:[],agents:[],schedules:[]});
  const [sidebarSections,setSidebarSections]=useState({pinned:false,projects:false,recent:false});
@@ -152,6 +159,7 @@ function App(){
  const [modal,setModal]=useState(''),[menu,setMenu]=useState(false),[expandedProjects,setExpandedProjects]=useState({});
  useEffect(()=>window.workbenchDesktop?.onPairPhone?.(()=>setModal('mobile-pair')),[]);
  const [draft,setDraft]=useState(''),[agent,setAgent]=useState('pi'),[busy,setBusy]=useState(false),[search,setSearch]=useState('');
+ const [optimistic,setOptimistic]=useState(null);
  const [imageMode,setImageMode]=useState(false);
  const [model,setModel]=useState(()=>getStored('wb-models',{}).pi||''),[mode,setMode]=useState('build');
  const [providerRevision,setProviderRevision]=useState(0);
@@ -162,6 +170,7 @@ function App(){
  const messagesRef=useRef(null);
  const scrollPositions=useRef(new Map());
  const [toolsOpen,setToolsOpen]=useState(false);
+ const [sidebarLayout,setSidebarLayout]=useState(()=>normalizeSidebarLayout(getStored(sidebarLayoutKey,null),sidebarToolNames));
  const [editingProject,setEditingProject]=useState(null);
  const [settingsSection,setSettingsSection]=useState('Profile');
  const [browserHome,setBrowserHome]=useState(()=>browserHomeUrl(getStored('wb-browser-home',''))||defaultBrowserHome);
@@ -217,6 +226,9 @@ function App(){
  const registerFlush=useCallback((id,fn,projectId)=>{flushers.current.set(id,{fn,projectId});return()=>flushers.current.delete(id)},[]);
  const flushEdits=async(pid=project?.id)=>{await Promise.all([...flushers.current.values()].filter(x=>x.projectId===pid).map(x=>x.fn()));};
  const session=state.sessions.find(s=>s.id===sessionId);
+ const showOptimistic=optimistic&&(page==='New session'?optimistic.sessionId===null:
+  page==='Session'&&optimistic.sessionId===sessionId&&
+  !session?.messages.slice(optimistic.messageCount).some(message=>message.role==='user'&&message.text===optimistic.text));
  const inChat=page==='New session'||page==='Session';
  const sidebarShown=phone?mobileNav:left;
  const dockShown=page!=='Settings'&&right;
@@ -264,6 +276,24 @@ function App(){
   useEffect(()=>{if(!solo.status.enabled){if(settingsSection==='Solo Dev Management')setSettingsSection('Profile');if(page==='Solo Dev')backToChat();}},[solo.status.enabled,page,settingsSection]);
   const researchRuns=useResearchRuns(api,subscribe);
  const researchRunning=researchRuns.filter(r=>r.status==='running').length;
+ const sidebarTools=new Map(optionalSidebarTools.filter(([name])=>
+  (name!=='Solo Dev'||solo.status.enabled)&&(name!=='Pair a phone'||window.workbenchDesktop)));
+ function updateSidebarLayout(layout){
+  setSidebarLayout(layout);
+  localStorage.setItem(sidebarLayoutKey,JSON.stringify(layout));
+ }
+ function renderSidebarTool(name){
+  const Icon=sidebarTools.get(name);
+  if(!Icon)return null;
+  return <button type="button" key={name} aria-current={name===page?'page':undefined} className={name===page?'nav-active':''} onClick={()=>{
+   setToolsOpen(false);
+   if(name==='Pair a phone')setModal('mobile-pair');
+   else go(name);
+  }}><Icon size={15}/>{name}
+   {name==='Deep Research'&&researchRunning>0&&<span className="nav-count" aria-label={researchRunning+' research runs active'}>{researchRunning}</span>}
+   {name==='Inbox'&&pendingCount>0&&<span className="nav-count">{pendingCount}</span>}
+  </button>;
+ }
  const [researchTarget,setResearchTarget]=useState(null);
  useEffect(()=>{
   refresh();let stopped=false,timer;
@@ -292,7 +322,7 @@ function App(){
  useEffect(()=>{const key=e=>{if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k'){e.preventDefault();setModal('palette');}if(e.key==='Escape'){setPreviewFile(null);setModal('');setMenu(false);}};window.addEventListener('keydown',key);return()=>window.removeEventListener('keydown',key);},[]);
  function go(p){
   navigationRevision.current++;
-  setPreviewFile(null);setMobileNav(false);setMobileDock(false);setPage(p);setMenu(false);
+  setPreviewFile(null);setMobileNav(false);setMobileDock(false);setPage(p);setMenu(false);setToolsOpen(false);
   if(p==='New session')setSessionId(null);
  }
  function backToChat(){
@@ -303,6 +333,24 @@ function App(){
  function resetComposer(){setSelectedLibrary([]);setConnectedContext([]);uploadScope.current++;setUploading(0);setDraft('');setSelectedSkills([]);setAttachments([]);setSelectedRefs([]);}
  function newSession(){window.workbenchDesktop?.stopSpeaking?.();window.speechSynthesis?.cancel();setFull(false);setMode('build');resetComposer();go('New session');}
  function selectSession(s){navigationRevision.current++;stateRevision.current++;if(!state.sessions.some(item=>item.id===s.id))pendingSessions.current.set(s.id,s);setState(old=>({...old,sessions:old.sessions.some(item=>item.id===s.id)?old.sessions:[s,...old.sessions]}));window.workbenchDesktop?.stopSpeaking?.();window.speechSynthesis?.cancel();setPreviewFile(null);if(s.projectId!==project?.id){setRight(false);setFull(false);setMobileDock(false);}const browser=tabs.findLast(t=>t.type==='browser'&&t.sessionId===s.id);if(browser){setActive(browser.id);setRight(true);setFull(false);setMobileDock(window.innerWidth<=900);}setMobileNav(false);setAgent(s.agent);setModel(s.model||'');setEffort(s.effort||'');setMode(s.mode||'build');setProjectId(s.projectId??'');setSessionId(s.id);setPage('Session');resetComposer();}
+ const openCompletion=useRef(null);
+ openCompletion.current=async target=>{
+  if(target.kind==='research'){
+   setResearchTarget({projectId:target.projectId,id:target.id,nonce:uid()});go('Deep Research');return;
+  }
+  const revision=navigationRevision.current;
+  const item=state.sessions.find(session=>session.id===target.id)||(await api('state')).sessions.find(session=>session.id===target.id);
+  if(revision!==navigationRevision.current)return;
+  if(item)selectSession(item);else fail(Error('This conversation is no longer available.'));
+ };
+ useEffect(()=>{
+  const desktop=window.workbenchDesktop;
+  if(!desktop?.completionTarget)return;
+  let mounted=true;
+  async function receive(){try{const target=await desktop.completionTarget();if(mounted&&target)await openCompletion.current(target);}catch(error){if(mounted)fail(error);}}
+  const off=desktop.onCompletionOpen(receive);void receive();
+  return ()=>{mounted=false;off();};
+ },[]);
  function addTab(type,options={}){const pid=options.projectId||project?.id;if(!pid&&type!=='council')return;const t={id:uid(),type,title:type==='custom-create'?'Add New':kinds.find(k=>k[0]===type)?.[1]||type,projectId:pid,...options};setTabs(ts=>[...ts,t]);setActive(t.id);setRight(true);setFull(false);setMobileDock(window.innerWidth<=900);setMenu(false);return t;}
  function openChatBrowser(url){
   const t={id:uid(),type:'browser',title:'Browser',projectId:project?.id??null,url};
@@ -324,7 +372,7 @@ function App(){
  function showOverview(pid){setRight(false);setFull(false);setProjectId(pid);go('Project overview');}
  async function beginSelfEdit(){try{const p=await api('self/enable','POST',{});await refresh();openProject(p.id);setRight(false);setImageMode(false);}catch(e){fail(e);}}
  async function attachFile(r){
-  if(/\.pdf$/i.test(r.path)){const d=await api('pdf/text?project='+encodeURIComponent(r.projectId)+'&path='+encodeURIComponent(r.path)+'&page=1');return publishReference({projectId:r.projectId,kind:'pdf',title:r.path+' · page 1',locator:{path:r.path,page:1},text:d.text});}
+  if(/\.pdf$/i.test(r.path)){const d=await api('pdf/text?project='+encodeURIComponent(r.projectId)+'&path='+encodeURIComponent(r.path)+'&page=1&reference=1');return publishReference({projectId:r.projectId,kind:'pdf',title:r.path+' · page 1',locator:{path:r.path,page:1},text:d.text});}
   return publishReference({projectId:r.projectId,kind:'file',title:r.path,locator:{path:r.path}});
  }
  async function attachEmail(m){const t=await api('email/thread?id='+encodeURIComponent(m.threadId));return publishReference({projectId:project?.id,kind:'email',title:m.subject,locator:{threadId:m.threadId},text:t.messages.map(x=>'From: '+x.from+'\nSubject: '+x.subject+'\n'+x.text).join('\n\n---\n\n')});}
@@ -375,10 +423,16 @@ function App(){
   let text=draft,selectedMode=mode;const command=text.match(/^\s*\/(plan|build)(?:\s+|$)/);if(command){selectedMode=command[1];text=text.slice(command[0].length);if(!text.trim()){setMode(selectedMode);setDraft('');setBusy(false);return;}}
   const refIds=selectedRefs.filter(r=>r.projectId===project?.id).map(r=>r.id);
   const prompt=[...visibleSkills.map(skill=>'/'+skill.name),text].filter(Boolean).join(' ');
-  try{await flushEdits();if(page==='Session'&&session){await api('session/action','POST',{id:session.id,action:'send',prompt,model,mode:selectedMode,referenceIds:refIds,uploads:attachments,libraryIds:selectedLibrary.map(i=>i.id),attachments:connectedContext,effort:['codex','pi'].includes(agent)?effort:''});}
+  const originalDraft=draft;
+  setOptimistic({sessionId:page==='Session'?session?.id??null:null,text:prompt,at:new Date().toISOString(),messageCount:session?.messages.length||0});
+  setDraft('');
+  try{await flushEdits();if(page==='Session'&&session){const result=await api('session/action','POST',{id:session.id,action:'send',prompt,model,mode:selectedMode,referenceIds:refIds,uploads:attachments,libraryIds:selectedLibrary.map(i=>i.id),attachments:connectedContext,effort:['codex','pi'].includes(agent)?effort:''});
+    setState(old=>({...old,sessions:old.sessions.map(item=>item.id!==result.id?item:
+     item.messages.slice(session.messages.length).some(message=>message.role==='user'&&message.text===prompt)?item:result)}));}
    else{const s=await api('sessions','POST',{projectId:project?.id??null,agent,prompt,model,mode:selectedMode,referenceIds:refIds,uploads:attachments,libraryIds:selectedLibrary.map(i=>i.id),attachments:connectedContext,effort:['codex','pi'].includes(agent)?effort:''});if(sendNavigation!==navigationRevision.current){await refresh();return;}selectSession(s);}
-   setDraft('');setSelectedSkills([]);setAttachments([]);setSelectedRefs([]);setSelectedLibrary([]);setConnectedContext([]);setMode(selectedMode);await refresh();
-  }catch(e){fail(e);}finally{setBusy(false);}
+   setSelectedSkills([]);setAttachments([]);setSelectedRefs([]);setSelectedLibrary([]);setConnectedContext([]);setMode(selectedMode);void refresh();
+  }catch(e){if(sendNavigation===navigationRevision.current)setDraft(current=>current||originalDraft);fail(e);}
+  finally{setOptimistic(null);setBusy(false);}
  }
  async function attach(event){
   const input=event.currentTarget, files=Array.from(input.files||[]);
@@ -440,12 +494,16 @@ function App(){
  return <ReferenceContext.Provider value={bus}>{window.workbenchDesktop?.customTitleBar&&<div className="window-titlebar"><WorkbenchMark size={16}/><span>Goodstuff-Work</span></div>}<div className={'app '+(left?'left-open':'left-closed')+(dockShown&&(project||['browser','council'].includes(activeTab?.type))?' right-open':' right-closed')+(full&&dockShown&&inChat&&project?' full-panel':'')+(mobileNav?' mobile-sidebar':'')+(mobileDock&&dockShown?' mobile-dock':'')} style={{'--dock-width':width+'px'}}>
   {mobileNav&&<button type="button" className="mobile-sidebar-backdrop" aria-label="Close sidebar" onClick={()=>setMobileNav(false)}/>}
   {left&&<aside className="sidebar">
-   <div className="brand"><div className="brand-mark"><WorkbenchMark size={24}/></div><strong>Goodstuff-Work</strong><span className="spacer"/><IconButton icon={PanelLeftClose} label="Collapse sidebar" onClick={()=>{if(!phone)setLeft(false);setMobileNav(false);}}/></div>
+   <div className="brand"><div className="brand-mark"><WorkbenchMark size={24}/></div><strong>Goodstuff-Work</strong><span className="spacer"/><IconButton icon={PanelLeftClose} label="Collapse sidebar" panelToggle onClick={()=>{if(!phone)setLeft(false);setMobileNav(false);}}/></div>
    <button className="new-session" onClick={newSession}><Plus size={16}/> New Session</button>
    <nav className="nav" aria-label="Workspace navigation">
-    {nav.filter(([name])=>['Projects','Automations','Deep Research','Custom Agents','Library','Inbox'].includes(name)).map(([name,Icon])=><button key={name} aria-current={name===page?'page':undefined} className={name===page?'nav-active':''} onClick={()=>go(name)}><Icon size={15}/>{name}{name==='Deep Research'&&researchRunning>0&&<span className="nav-count" aria-label={researchRunning+' research runs active'}>{researchRunning}</span>}{name==='Inbox'&&pendingCount>0&&<span className="nav-count">{pendingCount}</span>}</button>)}
+    <button aria-current={page==='Projects'?'page':undefined} className={page==='Projects'?'nav-active':''} onClick={()=>go('Projects')}><FolderClosed size={15}/>Projects</button>
    </nav>
-   <div className="side-scroll"><div className="section-label"><button className="sidebar-section-toggle" aria-expanded={sidebarSections.pinned} aria-controls="sidebar-pinned" onClick={()=>toggleSidebarSection('pinned')}>{sidebarSections.pinned?<ChevronDown size={12}/>:<ChevronRight size={12}/>}Pinned</button></div>
+   <div className="side-scroll">
+    <nav className="nav sidebar-tools" aria-label="Sidebar tools">
+     {sidebarLayout.sidebar.map(renderSidebarTool)}
+    </nav>
+    <div className="section-label"><button className="sidebar-section-toggle" aria-expanded={sidebarSections.pinned} aria-controls="sidebar-pinned" onClick={()=>toggleSidebarSection('pinned')}>{sidebarSections.pinned?<ChevronDown size={12}/>:<ChevronRight size={12}/>}Pinned</button></div>
     <div id="sidebar-pinned" hidden={!sidebarSections.pinned}>{pinnedProjects.map(p=>sidebarProject(p,'pinned'))}{!pinnedProjects.length&&<p className="side-note">No pinned projects</p>}</div>
     <div className="section-label"><button className="sidebar-section-toggle" aria-expanded={sidebarSections.projects} aria-controls="sidebar-projects" onClick={()=>toggleSidebarSection('projects')} >{sidebarSections.projects?<ChevronDown size={12}/>:<ChevronRight size={12}/>}Projects</button><IconButton icon={Plus} label="Create project" onClick={()=>setModal('project')}/></div>
     <div id="sidebar-projects" hidden={!sidebarSections.projects}>{orderedProjects.map(p=>sidebarProject(p))}
@@ -458,11 +516,19 @@ function App(){
      </div>)}
      {!state.sessions.length&&<p className="side-note">No chats yet</p>}
     </div>
-   </div><div className="side-footer"><button type="button" className="tools-trigger" aria-current={page==='Self edit'?'page':undefined} onClick={()=>{setToolsOpen(false);go('Self edit');}}><Code2 size={15}/> Self edit</button>{window.workbenchDesktop&&<button type="button" className="tools-trigger" onClick={()=>setModal('mobile-pair')}><Monitor size={15}/> Pair a phone</button>}{solo.status.enabled&&<button type="button" className="tools-trigger" aria-current={page==='Solo Dev'?'page':undefined} onClick={()=>{setToolsOpen(false);go('Solo Dev');}}><FileText size={15}/> Solo Dev</button>}<div className="workspace-tools"><button className="tools-trigger" aria-expanded={toolsOpen} onClick={()=>setToolsOpen(value=>!value)}><Layers size={15}/><span>Workspace tools</span><ChevronDown size={12}/></button>{toolsOpen&&<nav className="workspace-tool-menu" aria-label="Workspace tools">{nav.filter(([name])=>!['Projects','Automations','Deep Research','Inbox'].includes(name)).map(([name,Icon])=><button key={name} onClick={()=>{setToolsOpen(false);go(name);}}><Icon size={15}/>{name}</button>)}<button onClick={()=>{setToolsOpen(false);go('Archived');}}><FolderClosed size={15}/>Archived</button></nav>}</div><button aria-label="Open settings" className="profile-row" onClick={()=>go('Settings')}><Avatar photo={profilePhoto}/><span>{profile}</span><i title={connected?'Runtime connected':'Runtime disconnected'} className={'dot '+(connected?'ok':'')}/><Settings size={15}/></button></div>
+   </div><div className="side-footer"><div className="workspace-tools">
+    <button type="button" className="tools-trigger" aria-expanded={toolsOpen} aria-controls="workspace-tool-menu" onClick={()=>setToolsOpen(value=>!value)}>
+     <Layers size={15}/><span>Workspace tools</span>{toolsOpen?<ChevronDown size={12}/>:<ChevronRight size={12}/>}
+    </button>
+    {toolsOpen&&<nav id="workspace-tool-menu" className="workspace-tool-menu" aria-label="Workspace tools">
+     <button type="button" onClick={()=>setModal('customize-sidebar')}><SlidersHorizontal size={15}/>Customize sidebar</button>
+     {sidebarLayout.workspace.map(renderSidebarTool)}
+    </nav>}
+   </div><button aria-label="Open settings" className="profile-row" onClick={()=>go('Settings')}><Avatar photo={profilePhoto}/><span>{profile}</span><i title={connected?'Runtime connected':'Runtime disconnected'} className={'dot '+(connected?'ok':'')}/><Settings size={15}/></button></div>
   </aside>}
   <main className="main">
    <header className="topbar">
-    <IconButton icon={sidebarShown?PanelLeftClose:PanelLeftOpen} label={sidebarShown?'Collapse sidebar':'Expand sidebar'} onClick={()=>{if(phone){setLeft(true);setMobileNav(value=>!value);}else setLeft(!left);}}/>
+    <IconButton icon={sidebarShown?PanelLeftClose:PanelLeftOpen} label={sidebarShown?'Collapse sidebar':'Expand sidebar'} panelToggle onClick={()=>{if(phone){setLeft(true);setMobileNav(value=>!value);}else setLeft(!left);}}/>
     {!inChat&&<button type="button" className="secondary back-to-chat" onClick={backToChat}><ArrowLeft size={16} aria-hidden="true"/>Back to chat</button>}
     {!left&&inChat&&<IconButton icon={Plus} label="New session" onClick={newSession}/>}
     <div className="thread-heading"><span className="crumb" title={session?.title}>{page==='Session'?session?.title||'Session':page}</span>{session?.status==='running'&&page==='Session'&&<span title="Agent running" aria-label="Agent running"><AgentSpinner/></span>}</div>
@@ -472,7 +538,7 @@ function App(){
     </div>}
     <IconButton icon={Search} label="Search workspace" onClick={()=>setModal('palette')}/>
     {page!=='Settings'&&!project&&<IconButton icon={MessageSquare} label="Open Council" onClick={()=>openWorkspaceTool('council')}/>}
-    {page!=='Settings'&&project&&(!right||phone)&&<IconButton icon={PanelRightOpen} label="Open workspace panel" onClick={()=>{setRight(true);setMobileDock(phone);}}/>}
+    {page!=='Settings'&&project&&(!right||phone)&&<IconButton icon={PanelRightOpen} label="Open workspace panel" panelToggle onClick={()=>{setRight(true);setMobileDock(phone);}}/>}
     {page!=='Settings'&&(!left||phone)&&<button className="top-avatar" aria-label="User settings" onClick={()=>go('Settings')}><Avatar photo={profilePhoto}/></button>}
    </header>
    <div className="content">
@@ -488,13 +554,14 @@ function App(){
      {page==='New session'?<div className="session-intro">
       <span className="mobile-chat-mark"><img src="/brand-mark.svg" width="42" height="42" alt=""/></span>
       <h1>What are we working on?</h1>
+      {showOptimistic&&<article className="message user" role="status"><div className="user-message-bubble"><MessageMarkdown text={optimistic.text} user/></div><small>Sending…</small></article>}
      </div>:<ChatHistory key={sessionId} ref={messagesRef} sessionKey={sessionId} positions={scrollPositions}>
       {session?.messages.map((message,index)=><article className={'message '+message.role} key={index}
        {...(message.role==='user'?{'data-chat-turn':true,'data-chat-label':message.text?.slice(0,100)}:{})}>
        {message.role!=='user'&&<div className="message-meta"><small>{message.role==='system'?'System':message.imageGeneration?'Pollinations':state.agents.find(item=>item.id===session.agent)?.name||'Agent'}</small><MessageTime at={message.at}/></div>}
        <div className={message.role==='user'?'user-message-bubble':'message-body'}>
        <MessageClamp forceOpen={message.role!=='user'||message.events?.some(event=>event.permissionId&&event.status==='running')}>
-         {message.role==='user'?<div className="user-message-text">{message.text}</div>:message.parts?.length ? groupActivityParts(message.parts,message.events||[]).map((part,partIndex,groups)=>part.type==='text'
+         {message.role==='user'?<MessageMarkdown text={message.text} user/>:message.parts?.length ? groupActivityParts(message.parts,message.events||[]).map((part,partIndex,groups)=>part.type==='text'
           ? <StreamingText key={part.id} text={part.text} streaming={session.status==='running'&&index===session.messages.length-1&&partIndex===groups.length-1}>{text=><MessageMarkdown text={text} onOpenBrowser={openChatBrowser}/>}</StreamingText>
           : <AgentActivity key={part.id} events={part.events} streaming={session.status==='running'&&index===session.messages.length-1} followedByText={groups.slice(partIndex+1).some(group=>group.type==='text'&&group.text?.trim())} onPermission={async(permissionId,decision)=>{try{await api('session/action','POST',{id:session.id,action:'permission',permissionId,decision});}catch(e){fail(e);}}}/>)
           : <><AgentActivity events={message.events}/>{message.text&&<StreamingText text={message.text} streaming={session.status==='running'&&index===session.messages.length-1}>{text=><MessageMarkdown text={text} onOpenBrowser={openChatBrowser}/>}</StreamingText>}</>}
@@ -509,6 +576,7 @@ function App(){
        </div>
        {!(message.role==='assistant'&&session.status==='running'&&index===session.messages.length-1)&&<MessageActions message={message} title={session.title} fail={fail}/>}
       </article>)}
+      {showOptimistic&&<article className="message user" data-chat-turn data-chat-label={optimistic.text.slice(0,100)}><div className="user-message-bubble"><MessageMarkdown text={optimistic.text} user/></div><small role="status">Sending…</small></article>}
       {session?.status==='running'&&<div className="agent-running" role="status"><AgentSpinner/>{session.imageGenerating?'Generating image…':'Agent is running…'}</div>}
      </ChatHistory>}
      {project?.kind==='self'&&<div className="self-session-notice"><Code2 size={15}/><span>Editing the Workbench interface. Changes require review before activation.</span><button type="button" className="secondary" onClick={()=>go('Self edit')}>Review interface</button></div>}
@@ -553,16 +621,18 @@ function App(){
     {page==='Automations'&&<div className="page-pad"><div className="page-heading"><div><h1>Automations</h1><p className="sub">Run skills in the background from scheduled or incoming events.</p></div><button className="secondary" onClick={()=>{setSuggestion(null);setModal('schedule');}}><Plus size={16}/> Simple schedule</button></div><DailyAutomationIdeas state={state} projectId={project?.id} onChoose={idea=>{setSuggestion(idea);setModal('schedule');}}/><TriggerPanel state={state} api={api} projectId={project?.id} modal={setModal} openInbox={()=>go('Inbox')} fail={fail}/><div className="section-heading spaced"><h2>Simple schedules</h2></div><div className="rows">{state.schedules.map(s=><div className="project-card" key={s.id}><Clock size={18}/><div><b>{s.name}</b><p>{s.frequency} · {s.enabled?new Date(s.nextRun).toLocaleString():'Paused'}</p></div><span className="spacer"/>{[['run',Play],['toggle',s.enabled?Pause:Play],['delete',Trash2]].map(([a,I])=><IconButton key={a} icon={I} label={a} onClick={()=>{if(a==='delete'&&!confirm('Delete task?'))return;api('schedules/action','POST',{id:s.id,action:a}).then(refresh).catch(fail);}}/>)}</div>)}</div>{!state.schedules.length&&<p className="sub">No tasks have been scheduled.</p>}</div>}
     {page==='Connections'&&<ConnectionsPanel connections={state.connections||[]} api={api} refresh={refresh}/>}
     {page==='Settings'&&<div className="page-pad settings-page"><h1>Settings</h1>
-      <div className="settings-layout"><nav aria-label="Settings sections">{[['Profile',Settings],...(solo.status.enabled?[['Solo Dev Management',FileText]]:[]),['Appearance',SlidersHorizontal],['Backup',Download],['Providers',Cpu],['Skills',BookOpen],['Browser',Globe],['Runtime',Activity],['Help',BookOpen],['Info',Shield]].map(([section,Icon])=><button key={section} aria-current={settingsSection===section?'page':undefined} onClick={()=>setSettingsSection(section)}><Icon size={15}/>{section}</button>)}</nav>
+      <div className="settings-layout"><nav aria-label="Settings sections">{[['Profile',Settings],...(solo.status.enabled?[['Solo Dev Management',FileText]]:[]),['Appearance',SlidersHorizontal],...(window.workbenchDesktop?.desktopSettings?[['Desktop',Monitor]]:[]),['Backup',Download],['Providers',Cpu],['Skills',BookOpen],['Browser',Globe],['Runtime',Activity],['Help',BookOpen],['Info',Shield]].map(([section,Icon])=><button key={section} aria-current={settingsSection===section?'page':undefined} onClick={()=>setSettingsSection(section)}><Icon size={15}/>{section}</button>)}</nav>
      <div className="settings-content">
+      {settingsSection==='Profile'&&<section><h2>Account and access</h2><button className="secondary" onClick={()=>window.dispatchEvent(new Event('work-account-open'))}>Manage account</button></section>}
       {settingsSection==='Profile'&&<section><h2>Profile</h2><ProfilePhoto photo={profilePhoto} onPhoto={updateProfilePhoto} fail={fail}/><label>Display name<input value={profile} maxLength={60} onChange={e=>{setProfile(e.target.value);localStorage.setItem('wb-profile',JSON.stringify(e.target.value));}}/></label><label className="solo-toggle"><input type="checkbox" checked={solo.status.enabled} onChange={e=>{solo.mutate('toggle',{enabled:e.target.checked}).catch(fail);}}/>Solo Dev Channel</label>{solo.error&&<p role="alert">{solo.error}</p>}</section>}
       {settingsSection==='Solo Dev Management'&&solo.status.enabled&&<SoloDevSettings api={api} mutate={solo.mutate} revision={solo.status.revision}/>}
       {settingsSection==='Backup'&&<ProfileBackupSettings/>}
       {settingsSection==='Appearance'&&<ThemeSettings {...themeSettings} fail={fail}/>}
+      {settingsSection==='Desktop'&&window.workbenchDesktop?.desktopSettings&&<DesktopSettings/>}
       {settingsSection==='Providers'&&<ProviderSettings api={api} onChange={()=>setProviderRevision(v=>v+1)}/>}
       {settingsSection==='Skills'&&<SkillsSettings api={api} fail={fail} onUse={()=>{newSession();addSkill('skill',project?.id);}}/>}
       {settingsSection==='Browser'&&<BrowserSettings home={browserHome} onSave={url=>{localStorage.setItem('wb-browser-home',JSON.stringify(url));setBrowserHome(url);}}/>}
-      {settingsSection==='Runtime'&&<section><h2>Runtime</h2><p className="runtime-status"><i className={'dot '+(connected?'ok':'')}/>{connected?'Connected':'Disconnected'}</p></section>}
+      {settingsSection==='Runtime'&&<section><h2>Runtime</h2><p className="runtime-status"><i className={'dot '+(connected?'ok':'')}/>{connected?'Connected':'Disconnected'}</p><ReferenceFileSettings api={api}/></section>}
       {settingsSection==='Help'&&<HelpPanel/>}
       {settingsSection==='Info'&&<InfoPanel version={state.version}/>}
      </div></div>
@@ -570,7 +640,7 @@ function App(){
    </div>
    <MobileShortcuts active={inChat?'Chat':page} onNavigate={label=>{if(label==='Chat')backToChat();else go(label);}}/>
   </main>
-  {<aside className="dock" style={{display:dockShown&&(project||['browser','council'].includes(activeTab?.type))?undefined:"none"}}><div className="resize-handle" onPointerDown={drag}/><div className="dock-bar"><IconButton icon={PanelRightClose} label="Collapse panel" onClick={compact}/><div className="dock-tabs">{visibleTabs.map(t=>{const I=t.type==='custom'?tabIcons[t.custom.icon]||Folder:t.type==='custom-create'?Plus:kinds.find(k=>k[0]===t.type)?.[2]||Folder;return <div className={'dock-tab '+(active===t.id?'tab-active':'')} key={t.id}><button className="dock-tab-label" aria-pressed={active===t.id} onClick={()=>setActive(t.id)} title={t.title}><I size={13}/><span>{t.title}</span>{t.pinned&&<Pin size={10}/>}</button><button className="tab-close" aria-label={(t.type==='custom'?'Delete ':'Close ')+t.title} onClick={()=>t.type==='custom'?deleteCustom(t.custom):closeTab(t)}><X size={11}/></button></div>})}</div><div className="menu-anchor"><IconButton icon={Plus} label="Add panel" onClick={()=>setMenu(!menu)}/>{menu&&<div className="dropdown">{[...kinds,['custom-create','Add New',Plus]].map(([type,n,I])=><button key={type} onClick={()=>{if(type==='custom-create'){setMenu(false);openWorkspaceTool(type);}else addTab(type);}}><I size={15}/>{n}</button>)}</div>}</div><IconButton icon={activeTab?.pinned?PinOff:Pin} label={activeTab?.pinned?'Unpin pane':'Pin pane for pair mode'} onClick={pinActive} disabled={!activeTab||['browser','terminal','custom','custom-create'].includes(activeTab.type)||phone}/><IconButton icon={full?Minimize2:Maximize2} label={full?'Restore panel':'Expand panel'} onClick={()=>setFull(!full)}/></div>
+  {<aside className="dock" style={{display:dockShown&&(project||['browser','council'].includes(activeTab?.type))?undefined:"none"}}><div className="resize-handle" onPointerDown={drag}/><div className="dock-bar"><IconButton icon={PanelRightClose} label="Collapse panel" panelToggle onClick={compact}/><div className="dock-tabs">{visibleTabs.map(t=>{const I=t.type==='custom'?tabIcons[t.custom.icon]||Folder:t.type==='custom-create'?Plus:kinds.find(k=>k[0]===t.type)?.[2]||Folder;return <div className={'dock-tab '+(active===t.id?'tab-active':'')} key={t.id}><button className="dock-tab-label" aria-pressed={active===t.id} onClick={()=>setActive(t.id)} title={t.title}><I size={13}/><span>{t.title}</span>{t.pinned&&<Pin size={10}/>}</button><button className="tab-close" aria-label={(t.type==='custom'?'Delete ':'Close ')+t.title} onClick={()=>t.type==='custom'?deleteCustom(t.custom):closeTab(t)}><X size={11}/></button></div>})}</div><div className="menu-anchor"><IconButton icon={Plus} label="Add panel" onClick={()=>setMenu(!menu)}/>{menu&&<div className="dropdown">{[...kinds,['custom-create','Add New',Plus]].map(([type,n,I])=><button key={type} onClick={()=>{if(type==='custom-create'){setMenu(false);openWorkspaceTool(type);}else addTab(type);}}><I size={15}/>{n}</button>)}</div>}</div><IconButton icon={activeTab?.pinned?PinOff:Pin} label={activeTab?.pinned?'Unpin pane':'Pin pane for pair mode'} onClick={pinActive} disabled={!activeTab||['browser','terminal','custom','custom-create'].includes(activeTab.type)||phone}/><IconButton icon={full?Minimize2:Maximize2} label={full?'Restore panel':'Expand panel'} panelToggle onClick={()=>setFull(!full)}/></div>
    <div className={'dock-body '+(pinnedTabs.length?'pair-active':'')} >{visibleTabs.map(t=><div key={t.id} className={'tab-body '+(active===t.id?'active-pane':'pinned-pane')} style={{display:active===t.id||pinnedTabs.some(p=>p.id===t.id)?'flex':'none'}}>{pinnedTabs.length>0&&<div className="pair-label"><span>{t.title}</span><span className="spacer"/>{t.pinned&&<button className="icon-btn" aria-label={'Unpin '+t.title} onClick={()=>setTabs(ts=>ts.map(x=>x.id===t.id?{...x,pinned:false}:x))}><PinOff size={13}/></button>}</div>}
     {t.type==='council'&&<CouncilPanel project={project} api={api} onSend={text=>{if(draft.trim()&&!confirm('Replace the current composer draft with this Council follow-up?'))return;ensureComposer(project?.id);setDraft(text);composerRef.current?.focus();}}/>}
     {t.type==='custom-create'&&<CreateTab create={createCustom}/>}
@@ -597,6 +667,7 @@ function App(){
   {modal==='connection-data'&&connectionResult&&<Modal title={connectionResult.name} close={()=>setModal('')}><pre className="connection-data">{JSON.stringify(connectionResult.data,null,2)}</pre></Modal>}
   {modal==='palette'&&<CommandPalette api={api} state={state} projectId={project?.id} tabs={tabs} kinds={kinds} actions={paletteActions} close={()=>setModal('')} fail={fail}/>}
   {modal==='mobile-pair'&&<Modal title="Pair a phone" close={()=>setModal('')}><MobilePairing/></Modal>}
+  {modal==='customize-sidebar'&&<Modal title="Customize sidebar" close={()=>setModal('')}><SidebarCustomization layout={sidebarLayout} tools={sidebarTools} onChange={updateSidebarLayout}/></Modal>}
   <ReferenceMenu menu={refMenu} close={()=>setRefMenu(null)}/>
  </div></ReferenceContext.Provider>;
 }
@@ -746,7 +817,7 @@ function ReviewPanel({project,fail,tab={},captured}){
  {versions&&<div className="editor-section"><div className="panel-heading"><FileCode size={15}/><b>{selected}</b><span className="spacer"/><button className="secondary" onClick={()=>setSourceView(v=>!v)}>{sourceView?'Changes':'Source diff'}</button><ReferenceButton short draft={{projectId:project.id,kind:'diff',title:selected+' · diff',locator:{path:selected},text:previewPatch||'Change too large to summarize. Open the source diff.'}}/></div>{sourceView?<Suspense fallback={<p className="sub">Loading diff…</p>}><DiffEditor file={selected} {...versions} onReference={r=>refs.publish(selectionDraft({projectId:project.id,kind:"diff",path:selected,...r})).catch(()=>{})}/></Suspense>:<div className="pane-scroll panel-pad"><ChangePreview text={previewPatch||'Change too large to summarize. Open the source diff.'}/></div>}{hunks.length>0&&<div className="diff-hunks">{hunks.map(h=><ReferenceButton key={h.index} draft={{projectId:project.id,kind:'diff',title:selected+' · '+h.header,locator:{path:selected,hunk:h.index,header:h.header},text:h.text}}>{h.header}</ReferenceButton>)}</div>}</div>}</>}
  </div>
 }
-createRoot(document.getElementById('root')).render(<App/>);
+createRoot(document.getElementById('root')).render(<WorkAuthGate host><App/></WorkAuthGate>);
 if('serviceWorker' in navigator&&import.meta.env.PROD&&!window.workbenchDesktop){
  window.addEventListener('load',()=>navigator.serviceWorker.register('/sw.js').catch(()=>{}));
 }

@@ -30,15 +30,16 @@ export function OfficePreview({doc}) {
   <div className="sheet-scroll"><table aria-label={current.name}><tbody>{current.rows.map((row,index)=><tr key={index}><th scope="row">{index+1}</th>{row.map((cell,column)=><td key={column}>{String(cell??'')}</td>)}</tr>)}</tbody></table></div>
  </div>;
 }
-function safeMarkdown(tokens){
+function safeMarkdown(tokens,user=false){
  return DOMPurify.sanitize(marked.parser(tokens),{
+  ...(user?{ALLOWED_TAGS:['p','a','strong','em','del','h1','h2','h3','h4','h5','h6','ul','ol','li','pre','code','blockquote','hr','br','table','thead','tbody','tr','th','td']}:{}),
   FORBID_TAGS:['img','video','audio','iframe','form','style','svg','math','input','button'],
   ALLOWED_ATTR:['class','href','title','start']
  });
 }
-function ChatCodeBlock({token}){
+function ChatCodeBlock({token,user}){
  const language=(token.lang||'').trim().split(/\s+/)[0].toLowerCase();
- const canPreview=['html','htm','svg','md','markdown'].includes(language);
+ const canPreview=!user&&['html','htm','svg','md','markdown'].includes(language);
  const [preview,setPreview]=useState(false),[copied,setCopied]=useState(false);
  async function copy(){try{await navigator.clipboard.writeText(token.text);setCopied(true);setTimeout(()=>setCopied(false),1800);}catch{setCopied(false);}}
  const markdown=language==='md'||language==='markdown';
@@ -53,10 +54,10 @@ function ChatCodeBlock({token}){
    :<pre><code>{token.text}</code></pre>}
  </section>;
 }
-export const MessageMarkdown=memo(function MessageMarkdown({text,onOpenBrowser}) {
- const tokens=marked.lexer(text||'',{gfm:true});
+export const MessageMarkdown=memo(function MessageMarkdown({text,onOpenBrowser,user=false}) {
+ const tokens=marked.lexer(text||'',{gfm:true,breaks:user});
  const blocks=[];let group=[];
- function flush(){if(group.length){blocks.push({html:safeMarkdown(group)});group=[];}}
+ function flush(){if(group.length){blocks.push({html:safeMarkdown(group,user)});group=[];}}
  for(const token of tokens){if(token.type==='code'){flush();blocks.push({code:token});}else group.push(token);}
  flush();
  function openLink(event){
@@ -64,7 +65,7 @@ export const MessageMarkdown=memo(function MessageMarkdown({text,onOpenBrowser})
   const url=link.getAttribute('href');if(!/^https?:\/\//i.test(url||'')){event.preventDefault();return;}
   event.preventDefault();if(onOpenBrowser)onOpenBrowser(url);else window.open(url,'_blank','noopener,noreferrer');
  }
- return <div className="message-markdown" onClick={openLink}>{blocks.map((block,index)=>block.code
-  ?<ChatCodeBlock key={index} token={block.code}/>
+ return <div className={'message-markdown'+(user?' user-markdown':'')} onClick={openLink}>{blocks.map((block,index)=>block.code
+  ?<ChatCodeBlock key={index} token={block.code} user={user}/>
   :<div key={index} dangerouslySetInnerHTML={{__html:block.html}}/>)}</div>;
 });

@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import {randomUUID,createHash} from 'node:crypto';
-import {researchModes,starterTemplate,templateVersion,renderResearchReport,researchDataSections,legacyExtendedMarkdown} from './research-templates.mjs';
+import {researchModes,starterTemplate,templateVersion,renderResearchReport,researchDataSections,legacyExtendedMarkdown,enhancedHeader} from './research-templates.mjs';
 import {readPublicLink} from './web-reference.mjs';
 import {councilModelCall,councilErrorMessage} from './council.mjs';
 
@@ -59,8 +59,11 @@ export function createDeepResearch({data,findProject,providers,search,broadcast=
   const oldExtendedDefault=mode.id==='extended'&&old?.format==='goodstuff-v1'&&old.name==='Extended Research'&&old.markdown===legacyExtendedMarkdown&&JSON.stringify(old.sections)===JSON.stringify([
    {id:'summary',title:'Executive summary',instruction:'Summarize the objective, conclusion and recommendation.'},{id:'budget',title:'Budget',instruction:''},{id:'workstreams',title:'Workstreams',instruction:'Group verified findings by workstream.'},{id:'risks',title:'Options and risks',instruction:'Identify supported options, risks and assumptions.'},{id:'sources',title:'Evidence and open questions',instruction:''},{id:'questions',title:'Open questions',instruction:''}
   ]);
-  if(oldExtendedDefault||!versions.some(v=>v.format==='goodstuff-v1')){
-   templates[mode.id]=[templateVersion(starterTemplate(mode.id)),...versions].slice(0,30);migrated=true;
+  const starter=starterTemplate(mode.id);
+  const unbrandedDefault=mode.id==='extended'&&old?.format===starter.format&&old.name===starter.name&&old.markdown===starter.markdown.slice(enhancedHeader.length+2)&&JSON.stringify(old.sections)===JSON.stringify(starter.sections);
+  const needsOriginalStarter=mode.id!=='extended'&&!versions.some(version=>version.format==='goodstuff-v1');
+  if(oldExtendedDefault||unbrandedDefault||!versions.length||needsOriginalStarter){
+   templates[mode.id]=[templateVersion(starter),...versions].slice(0,30);migrated=true;
   }
  }
  if(migrated)write(templatesFile,templates);
@@ -114,13 +117,15 @@ export function createDeepResearch({data,findProject,providers,search,broadcast=
   execute(r,controller.signal,()=>priorElapsed+Date.now()-startedAt).then(()=>{
    if(controller.signal.aborted)throw controller.signal.reason;
    r.status=r.reportClaimCount?'completed':'incomplete';r.stage=r.reportClaimCount?'Complete':'Insufficient evidence';
-   try{onComplete(r);}catch(error){console.error('Research notification:',error.message);}
   }).catch(error=>{
    r.status=controller.signal.aborted?(controller.signal.reason?.message==='Stopped by user'?'stopped':'interrupted'):'failed';
    r.error=councilErrorMessage(error,providers.get(r.model.split('/')[0])).replace(/^Model request failed\. /,'').slice(0,700);
    r.stage=r.status==='stopped'?'Stopped':r.status==='interrupted'?'Interrupted':'Failed';
-   if(r.status!=='stopped')try{onFailure(r);}catch(error){console.error('Research notification:',error.message);}
-  }).finally(()=>{r.usage.elapsedMs=priorElapsed+Date.now()-startedAt;clearTimeout(timeout);active.delete(r.id);save(r);});
+  }).finally(()=>{
+   r.usage.elapsedMs=priorElapsed+Date.now()-startedAt;clearTimeout(timeout);active.delete(r.id);save(r);
+   try{if(['completed','incomplete'].includes(r.status))onComplete(r);else if(r.status!=='stopped')onFailure(r);}
+   catch(error){console.error('Research notification:',error.message);}
+  }).catch(error=>console.error('Research persistence:',error.message));
  }
  async function execute(r,signal,elapsed){
   const mode=researchModes.find(m=>m.id===r.mode);

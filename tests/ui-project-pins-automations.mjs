@@ -22,7 +22,7 @@ try{
  await page.getByRole('button',{name:'Pin First project',exact:true}).click();
  await page.getByRole('button',{name:'Unpin First project',exact:true}).waitFor();
  assert.equal(await page.locator('#sidebar-projects .project-row').first().innerText(),'First project');
- const nav=page.getByRole('navigation',{name:'Workspace navigation'});
+ await page.getByRole('button',{name:'Workspace tools',exact:true}).click(); const nav=page.getByRole('navigation',{name:'Workspace tools'});
  assert.ok((await nav.innerText()).indexOf('Automations')<(await nav.innerText()).indexOf('Inbox'));
  await nav.getByRole('button',{name:'Automations'}).click();
  const ideas=page.getByRole('region',{name:'Daily automation suggestions'});

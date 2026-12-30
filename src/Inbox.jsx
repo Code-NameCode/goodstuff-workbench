@@ -3,7 +3,7 @@ import {Inbox as InboxIcon,Check,X,ArrowUpRight,MessageSquare,RefreshCw,FileDiff
 import {ReferenceChip} from './ReferenceContext.jsx';
 import {MessageMarkdown} from './DocumentPreview.jsx';
 import StoredChangePreview from './StoredChangePreview.jsx';
-import {isInboxUpdate,needsInboxReview,unreadInboxUpdate,inboxCounts} from '../server/inbox-types.mjs';
+import {isInboxUpdate,needsInboxReview,unreadInboxUpdate,inboxCounts,canClearInboxItem} from '../server/inbox-types.mjs';
 import './inbox.css';
 
 const icons={diff:FileDiff,artifact:FileText,email:Mail,run:Activity,failure:AlertCircle,'self-update':Shield};
@@ -11,7 +11,7 @@ const labels={diff:'File change',artifact:'Artifact',email:'Email draft',run:'Ru
 function date(value){return new Date(value).toLocaleString(undefined,{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'});}
 export default function Inbox({state,api,projectId,openItem,reply,fail}){
  const [tab,T]=useState('review'),[scope,S]=useState('all'),[query,Q]=useState(''),[selected,select]=useState(null),[mobileDetail,M]=useState(false),[busy,B]=useState(false);
- const all=state.inbox||[],scoped=all.filter(i=>scope==='all'||i.projectId===scope);
+ const all=(state.inbox||[]).filter(i=>!i.dismissedAt),scoped=all.filter(i=>scope==='all'||i.projectId===scope);
  const counts=inboxCounts(scoped);
  const items=scoped.filter(i=>(tab==='review'?needsInboxReview(i):tab==='updates'?unreadInboxUpdate(i):!needsInboxReview(i)&&!unreadInboxUpdate(i)))
   .filter(i=>[i.title,i.summary,labels[i.kind],state.projects.find(p=>p.id===i.projectId)?.name].join(' ').toLowerCase().includes(query.toLowerCase().trim()))
@@ -21,6 +21,13 @@ export default function Inbox({state,api,projectId,openItem,reply,fail}){
  async function action(item,act){B(true);try{await api('inbox/action','POST',{id:item.id,action:act});select(null);M(false);}catch(e){fail(e);}finally{B(false);}}
  async function markAll(){const ids=items.filter(unreadInboxUpdate).map(i=>i.id);B(true);try{for(let n=0;n<ids.length;n+=100)await api('inbox/action','POST',{action:'read-updates',ids:ids.slice(n,n+100)});M(false);select(null);}catch(e){fail(e);}finally{B(false);}}
  async function markReviewsSeen(){const ids=all.filter(item=>needsInboxReview(item)&&!item.seenAt).map(item=>item.id);B(true);try{for(let n=0;n<ids.length;n+=100)await api('inbox/action','POST',{action:'see-reviews',ids:ids.slice(n,n+100)});}catch(e){fail(e);}finally{B(false);}}
+ async function clearAll(){
+  if(!confirm('Clear notifications and history for '+(scope==='all'?'all projects':projectName(scope))+'? Pending approvals will stay in the Inbox.'))return;
+  B(true);
+  try{await api('inbox/action','POST',{action:'clear-all',projectId:scope==='all'?null:scope});select(null);M(false);}
+  catch(error){fail(error);}
+  finally{B(false);}
+ }
  async function scan(){if(!projectId)return;B(true);try{await api('inbox/scan','POST',{projectId});}catch(e){fail(e);}finally{B(false);}}
  const projectName=id=>state.projects.find(p=>p.id===id)?.name||'General workspace';
  const refs=current?(current.referenceIds||[]).map(id=>state.references?.find(r=>r.id===id)).filter(Boolean):[];
@@ -32,6 +39,7 @@ export default function Inbox({state,api,projectId,openItem,reply,fail}){
     {[['review','Needs attention',counts.review],['updates','Updates',counts.updates],['history','History',null]].map(([id,label,count])=><button key={id} aria-pressed={tab===id} onClick={()=>changeTab(id)}>{label}{count>0&&<span className="inbox-count">{count}</span>}</button>)}
    </div>
    <select aria-label="Filter projects" value={scope} onChange={e=>{S(e.target.value);select(null);M(false);}}><option value="all">All projects</option>{state.projects.map(p=><option value={p.id} key={p.id}>{p.name}</option>)}</select>
+   <button className="secondary" disabled={busy||!scoped.some(canClearInboxItem)} onClick={()=>void clearAll()}>Clear All</button>
   </div>
   <div className={'inbox-layout '+(mobileDetail?'show-detail':'')}>
    <section className="inbox-list-pane" aria-label="Inbox items">

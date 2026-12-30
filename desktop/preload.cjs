@@ -1,5 +1,7 @@
 const {contextBridge,ipcRenderer}=require('electron');
 contextBridge.exposeInMainWorld('workbenchDesktop',{
+ readWorkSession:()=>ipcRenderer.invoke('work-auth:read'),
+ writeWorkSession:value=>ipcRenderer.invoke('work-auth:write',value),
  synthesizeSpeech:text=>ipcRenderer.invoke('speech:synthesize',text),
  stopSpeaking:()=>ipcRenderer.send('speech:stop'),
  ...(process.platform==='win32'?{speakText:text=>ipcRenderer.invoke('speech:read',text),stopSpeaking:()=>ipcRenderer.send('speech:stop')}:{}),
@@ -13,6 +15,11 @@ contextBridge.exposeInMainWorld('workbenchDesktop',{
  readThemeSettings:()=>{const result=ipcRenderer.sendSync('themes:read');if(result.error)throw Error(result.error);return result.value;},
  writeThemeSettings:value=>{const result=ipcRenderer.sendSync('themes:write',value);if(result.error)throw Error(result.error);},
  openExternal:url=>ipcRenderer.send('external:open',url),
+ openOAuthBrowser:url=>ipcRenderer.invoke('oauth:open-browser',url),
+ desktopSettings:()=>ipcRenderer.invoke('desktop:settings'),
+ setDesktopSetting:(key,value)=>ipcRenderer.invoke('desktop:set-setting',key,value),
+ completionTarget:()=>ipcRenderer.invoke('completion:target'),
+ onCompletionOpen:fn=>{const cb=()=>fn();ipcRenderer.on('completion:open',cb);return()=>ipcRenderer.removeListener('completion:open',cb);},
  chooseProjectFolder:initial=>ipcRenderer.invoke('project:choose-folder',initial),
  browserClose:id=>ipcRenderer.send('browser:close',id),
  browserNavigate:(id,url,onlyIfMissing=false)=>ipcRenderer.send('browser:navigate',id,url,onlyIfMissing),

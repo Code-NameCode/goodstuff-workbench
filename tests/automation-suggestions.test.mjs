@@ -11,7 +11,8 @@ test('four distinct suggestions rotate daily and remain stable within the day',(
  assert.deepEqual(first,dailyAutomationSuggestions(state,new Date(2026,11,27,22),'p'));
  assert.equal(localDayNumber(tomorrow)-localDayNumber(today),1);
  const next=dailyAutomationSuggestions(state,tomorrow,'p');
- assert.ok(next.every(x=>!first.some(y=>y.id===x.id)));
+ assert.equal(next[0].id,first[0].id);
+ assert.ok(next.slice(1).every(x=>!first.some(y=>y.id===x.id)));
  assert.ok(first.every(x=>x.projectId==='p'));
 });
 

@@ -25,7 +25,6 @@ import android.webkit.WebViewClient;
 import android.webkit.JavascriptInterface;
 import android.util.Base64;
 import java.io.InputStream;
-import java.io.ByteArrayOutputStream;
 import java.io.OutputStream;
 import java.net.URL;
 import javax.net.ssl.HttpsURLConnection;
@@ -33,6 +32,7 @@ import java.nio.charset.StandardCharsets;
 import org.json.JSONObject;
 import java.util.HashMap;
 import java.util.Map;
+
 
 public final class MainActivity extends Activity {
     private static final String HOST = "appassets.androidplatform.net";
@@ -46,6 +46,23 @@ public final class MainActivity extends Activity {
     private static final int FILE_PICK=51, PHOTO_CAPTURE=52, INVOICE_SAVE=53, BACKUP_SAVE=54;
     private byte[] pendingInvoice;
     private String pendingBackupUrl;
+    private String pendingAuthLink;
+    private void localAuthBridge(boolean enabled) {
+        if(enabled)web.addJavascriptInterface(new WorkAuthStorage(this),"GoodstuffAuthStorage");
+        else web.removeJavascriptInterface("GoodstuffAuthStorage");
+    }
+    private void receiveAuthLink(Intent intent) {
+        Uri uri=intent==null?null:intent.getData();
+        if(uri==null||!"goodstuffwork".equals(uri.getScheme())||!"auth".equals(uri.getHost())
+                ||!"/callback".equals(uri.getPath())||uri.toString().length()>12000)return;
+        pendingAuthLink=uri.toString();
+        if(web!=null){
+            desktopHost=null;localAuthBridge(true);web.loadUrl(HOME);
+        }
+    }
+    @Override protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);setIntent(intent);receiveAuthLink(intent);
+    }
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
@@ -90,7 +107,6 @@ public final class MainActivity extends Activity {
         settings.setAllowContentAccess(true);
         settings.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
         settings.setUserAgentString(settings.getUserAgentString() + " GoodstuffAndroid");
-        web.addJavascriptInterface(new ProviderNetwork(), "GoodstuffNetwork");
         web.addJavascriptInterface(new DesktopConnection(), "GoodstuffDevice");
         web.setWebChromeClient(new WebChromeClient() {
             @Override public boolean onShowFileChooser(WebView view,ValueCallback<Uri[]> callback,FileChooserParams params) {
@@ -117,6 +133,13 @@ public final class MainActivity extends Activity {
         });
         WebView.setWebContentsDebuggingEnabled(false);
         web.setWebViewClient(new WebViewClient() {
+            @Override public void onPageFinished(WebView view,String url) {
+                if(pendingAuthLink!=null&&url!=null&&url.startsWith(HOME)){
+                    String link=pendingAuthLink;pendingAuthLink=null;
+                    view.evaluateJavascript("window.goodstuffAuthLink="+JSONObject.quote(link)
+                        +";window.dispatchEvent(new CustomEvent('work-auth-link',{detail:window.goodstuffAuthLink}))",null);
+                }
+            }
             @Override public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
                 Uri url = request.getUrl();
                 if (!"https".equals(url.getScheme()) || !HOST.equals(url.getHost())) return null;
@@ -144,7 +167,9 @@ public final class MainActivity extends Activity {
         setContentView(root);
         root.requestApplyInsets();
         String saved=getPreferences(MODE_PRIVATE).getString("desktop-url",null);
-        if(saved!=null){desktopHost=Uri.parse(saved).getHost();web.loadUrl(saved);}else web.loadUrl(HOME);
+        if(getIntent()!=null&&getIntent().getData()!=null){receiveAuthLink(getIntent());}
+        if(pendingAuthLink==null&&saved!=null){desktopHost=Uri.parse(saved).getHost();localAuthBridge(false);web.loadUrl(saved);}
+        else {localAuthBridge(true);web.loadUrl(HOME);}
     }
 
     private void sendImeOverlap(WindowInsets insets) {
@@ -290,7 +315,7 @@ public final class MainActivity extends Activity {
         @JavascriptInterface public void openLocal() {
             getPreferences(MODE_PRIVATE).edit().remove("desktop-url").apply();
             desktopHost=null;
-            runOnUiThread(() -> web.loadUrl(HOME));
+            runOnUiThread(() -> {localAuthBridge(true);web.loadUrl(HOME);});
         }
         @JavascriptInterface public void connect(String address) {
             try {
@@ -304,7 +329,7 @@ public final class MainActivity extends Activity {
                     throw new IllegalArgumentException("Enter the private HTTPS Tailscale URL from the desktop tray.");
                 desktopHost=host;
                 getPreferences(MODE_PRIVATE).edit().putString("desktop-url","https://"+host+":8443/").apply();
-                runOnUiThread(() -> web.loadUrl("https://"+host+":8443/"+(fragment==null?"":"#"+fragment)));
+                runOnUiThread(() -> {localAuthBridge(false);web.loadUrl("https://"+host+":8443/"+(fragment==null?"":"#"+fragment));});
             }catch(Exception failure){
                 String message=failure.getMessage()==null?"Invalid desktop address":failure.getMessage();
                 runOnUiThread(() -> web.evaluateJavascript("window.goodstuffDesktopError("+JSONObject.quote(message)+")",null));
@@ -322,55 +347,6 @@ public final class MainActivity extends Activity {
         }
     }
 
-    private final class ProviderNetwork {
-        @JavascriptInterface public void request(String id, String address, String method, String headersJson, String body) {
-            new Thread(() -> {
-                int status = 0;
-                String type = "application/json", result = "", error = null;
-                HttpsURLConnection connection = null;
-                try {
-                    URL url = new URL(address);
-                    if (!"https".equals(url.getProtocol()) || !"opencode.ai".equals(url.getHost())
-                            || !url.getPath().startsWith("/inference/go/") || url.getUserInfo() != null)
-                        throw new IllegalArgumentException("Unsupported provider URL.");
-                    if (!"GET".equals(method) && !"POST".equals(method)) throw new IllegalArgumentException("Unsupported request method.");
-                    if (body.length() > 1_000_000) throw new IllegalArgumentException("Request is too large.");
-                    connection = (HttpsURLConnection) url.openConnection();
-                    connection.setInstanceFollowRedirects(false);
-                    connection.setConnectTimeout(15000);
-                    connection.setReadTimeout(90000);
-                    connection.setRequestMethod(method);
-                    JSONObject headers = new JSONObject(headersJson);
-                    for (java.util.Iterator<String> keys = headers.keys(); keys.hasNext();) {
-                        String key = keys.next();
-                        if (key.matches("[A-Za-z0-9-]{1,80}") && !key.equalsIgnoreCase("host") && !key.equalsIgnoreCase("content-length"))
-                            connection.setRequestProperty(key,headers.getString(key));
-                    }
-                    if ("POST".equals(method)) {
-                        connection.setDoOutput(true);
-                        try (OutputStream out = connection.getOutputStream()) { out.write(body.getBytes(StandardCharsets.UTF_8)); }
-                    }
-                    status = connection.getResponseCode();
-                    String responseType = connection.getContentType();
-                    if (responseType != null) type = responseType;
-                    InputStream input = status >= 400 ? connection.getErrorStream() : connection.getInputStream();
-                    if (input != null) try (InputStream stream = input; ByteArrayOutputStream bytes = new ByteArrayOutputStream()) {
-                        byte[] chunk = new byte[8192]; int count;
-                        while ((count = stream.read(chunk)) != -1) {
-                            if (bytes.size() + count > 8_000_000) throw new IllegalStateException("Provider response is too large.");
-                            bytes.write(chunk,0,count);
-                        }
-                        result = Base64.encodeToString(bytes.toByteArray(),Base64.NO_WRAP);
-                    }
-                } catch (Exception failure) { error = failure.getMessage() == null ? "Provider connection failed." : failure.getMessage(); }
-                finally { if (connection != null) connection.disconnect(); }
-                final String script = "window.goodstuffNativeResponse("+JSONObject.quote(id)+","+status+","
-                        +JSONObject.quote(type)+","+JSONObject.quote(result)+","+JSONObject.quote(error)+")";
-                runOnUiThread(() -> { if (web != null) web.evaluateJavascript(script,null); });
-            },"goodstuff-provider").start();
-        }
-    }
-
     @Override public void onBackPressed() {
         web.evaluateJavascript("!window.dispatchEvent(new Event('goodstuff-modal-back',{cancelable:true}))", handled -> {
             if ("true".equals(handled)) return;
@@ -385,10 +361,11 @@ public final class MainActivity extends Activity {
                 if (exitPairDialog!=null && exitPairDialog.isShowing()) return;
                 exitPairDialog=new AlertDialog.Builder(this)
                     .setTitle("Exit paired mode?")
-                    .setMessage("Return to the standalone app? Your saved pairing will remain available.")
+                    .setMessage("Return to the pairing screen? Your saved pairing will remain available.")
                     .setNegativeButton("Stay paired",null)
                     .setPositiveButton("Exit paired mode",(dialog,which)->{
                         desktopHost=null;
+                        localAuthBridge(true);
                         web.loadUrl(HOME);
                     }).create();
                 exitPairDialog.setOnDismissListener(dialog->exitPairDialog=null);
@@ -402,3 +379,4 @@ public final class MainActivity extends Activity {
         super.onDestroy();
     }
 }
+

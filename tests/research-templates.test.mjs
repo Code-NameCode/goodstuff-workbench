@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {starterTemplate,validateTemplate,templateVersion,renderResearchReport} from '../server/research-templates.mjs';
 import {researchBundle} from '../server/research-export.mjs';
+import {styledExport} from '../server/styled-export.mjs';
 import fs from 'node:fs';
 
 test('three editable templates preserve their layout and cite actual sources',()=>{
@@ -42,7 +43,10 @@ test('enhanced research renders a readable report with grounded references',()=>
   sources:[{id:'S1',title:'Market study',url:'https://example.org/study',publisher:'Example',retrieved:'2026-01-01'}],
   assignments:{summary:['c1'],workstreams:['c1']},groups:{workstreams:[{heading:'Demand',claimIds:['c1']}]},
   method:'Reviewed one source.',limitations:['One source only.'],questions:['What happens next?']});
- assert.match(report,/^# Market assessment/);
+ assert.match(report,/^!\[Goodstuff Work: Enhanced Research\]\(enhanced-banner\.svg\)\n\n# Market assessment/);
+ assert.match(styledExport({title:'Market assessment',content:report},'html').bytes.toString(),/data:image\/svg\+xml;base64,/);
+ assert.ok(styledExport({title:'Market assessment',content:report},'md-css').bytes.includes(Buffer.from('enhanced-banner.svg')));
+ assert.ok(researchBundle({id:'enhanced',mode:'extended',template,report}).includes(Buffer.from('enhanced-banner.svg')));
  for(const heading of ['Executive summary','Research objective','Findings and analysis','Methodology','Limitations','References','Open questions'])
   assert.ok(report.includes('## '+heading));
  assert.match(report,/### 1\. Demand/);

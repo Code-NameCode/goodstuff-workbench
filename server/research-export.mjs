@@ -4,6 +4,16 @@ import {fileURLToPath} from 'node:url';
 
 const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..');
 const modes=new Set(['quick','deep','extended']);
+export function researchAsset(name){
+ if(!/^(?:(?:quick|deep|extended)-(?:banner|logo)|enhanced-banner)\.svg$/.test(name))return null;
+ const candidates=[path.join(root,'public','research-templates',name),path.join(root,'dist','research-templates',name)];
+ const file=candidates.find(candidate=>fs.existsSync(candidate));
+ return file?fs.readFileSync(file):null;
+}
+export function referencedResearchAssets(markdown){
+ const names=new Set([...String(markdown||'').matchAll(/!\[[^\]\n]*\]\(((?:(?:quick|deep|extended)-(?:banner|logo)|enhanced-banner)\.svg)\)/g)].map(match=>match[1]));
+ return [...names].map(name=>[name,researchAsset(name)]).filter(([,bytes])=>bytes);
+}
 const crcTable=Uint32Array.from({length:256},(_,n)=>{
  let c=n;for(let k=0;k<8;k++)c=c&1?0xedb88320^(c>>>1):c>>>1;return c>>>0;
 });
@@ -30,11 +40,13 @@ export function researchBundle(run){
  if(!run.report)throw Error('Report is not ready');
  const files=[['research-'+run.id+'.md',Buffer.from(run.report)]];
  if(run.template?.format==='goodstuff-v1'&&modes.has(run.mode)){
-  for(const kind of ['banner','logo']){
-   const name=run.mode+'-'+kind+'.svg';
-   const candidates=[path.join(root,'public','research-templates',name),path.join(root,'dist','research-templates',name)];
-   const file=candidates.find(p=>fs.existsSync(p));if(!file)throw Error('Report asset is unavailable');
-   files.push([name,fs.readFileSync(file)]);
+  const assets=referencedResearchAssets(run.report);
+  const fallback=run.mode+'-banner.svg',logo=run.mode+'-logo.svg';
+  if(!assets.some(([name])=>name.endsWith('-banner.svg')))assets.push([fallback,researchAsset(fallback)]);
+  if(!assets.some(([name])=>name===logo))assets.push([logo,researchAsset(logo)]);
+  for(const [name,bytes] of assets){
+   if(!bytes)throw Error('Report asset is unavailable');
+   files.push([name,bytes]);
   }
  }
  return zipFiles(files);

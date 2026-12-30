@@ -36,7 +36,7 @@ function patternMatcher(pattern){
  const regex=raw.split(',').map(x=>new RegExp('^'+x.trim().replace(/[.+^$${}()|[\]\\]/g,'\\$&').replace(/\*/g,'.*').replace(/\?/g,'.')+'$','i'));
  return f=>regex.some(r=>r.test(f)||r.test(path.basename(f)));
 }
-export function createTriggers({db,findProject,safeFile,workspace,connections,changed,broadcast,run,agents,skillsFor=installedSkillsFor}){
+export function createTriggers({db,findProject,safeFile,workspace,connections,changed,broadcast,run,agents,skillsFor=installedSkillsFor,canRun=()=>true}){
  const watchers=new Map(),debounce=new Map(),emailBusy=new Set();let timer=null,pumping=false,closed=true;
  const archived=projectId=>!!findProject(projectId).archivedAt;
  function get(id){const t=db.triggers.find(t=>t.id===id);if(!t)throw Error('Trigger not found');return t}
@@ -59,6 +59,7 @@ export function createTriggers({db,findProject,safeFile,workspace,connections,ch
  }
  function remember(t,key){t.cursor||={seen:[],since:Date.now()};t.cursor.seen=[key,...(t.cursor.seen||[]).filter(x=>x!==key)].slice(0,500);}
  function enqueue(t,event){
+  if(!canRun())throw Error('An approved online account is required for background work.');
   if(archived(t.projectId))return {paused:true};
   const eventKey=digest(String(event.key||randomUUID()));
   const existing=db.jobs.find(j=>j.triggerId===t.id&&j.eventKey===eventKey);
@@ -70,7 +71,7 @@ export function createTriggers({db,findProject,safeFile,workspace,connections,ch
   db.jobs.unshift(job);remember(t,eventKey);t.lastRun=now();t.lastError=null;changed();broadcast('trigger.fired',{triggerId:t.id,jobId:job.id,source:event.source});pump();return {job,duplicate:false};
  }
  function pump(){
-  if(closed||pumping)return;pumping=true;
+  if(closed||pumping||!canRun())return;pumping=true;
   try{
    while(db.jobs.filter(j=>j.status==='running').length<2){
     const job=[...db.jobs].reverse().find(j=>j.status==='queued'&&!archived(j.projectId)&&!db.jobs.some(r=>r.status==='running'&&r.projectId===j.projectId));if(!job)break;
@@ -134,7 +135,7 @@ export function createTriggers({db,findProject,safeFile,workspace,connections,ch
   finally{emailBusy.delete(t.id);if(!closed)changed()}
  }
  function tick(){
-  if(closed)return;reconcile();
+  if(closed||!canRun())return;reconcile();
   for(const t of db.triggers){if(!t.enabled||archived(t.projectId))continue;
    if(t.type==='cron'&&t.nextRun&&Date.parse(t.nextRun)<=Date.now())try{const due=t.nextRun;t.nextRun=nextCron(t.config.expression);enqueue(t,{source:'cron',key:due,title:'Cron · '+t.name,text:'Scheduled occurrence: '+due,locator:{triggerId:t.id,scheduledAt:due}});changed()}catch(e){t.lastError=e.message;changed()}
    if(t.type==='email')pollEmail(t);

@@ -1,3 +1,61 @@
+# Workbench chat, notifications, startup, and connections
+
+## Summary
+
+Update Workbench’s chat, research, Inbox, Automations, and Connections. Use saved project conversations for recall and have the desktop host deliver native completion notifications even when the window is in the tray.
+
+## Context
+
+- Enhanced Research already has the new report layout under the stable `extended` mode ID. It starts with the report title. The legacy SVG says “EXTENDED Research.” The host snapshots a template into each run at creation, and Library imports the report as a snapshot.
+- Desktop and paired clients share the Workbench host. Standalone Android has its own chat renderer, saved sessions, and provider runtime. Electron already keeps the host running when the window is closed to the tray.
+- Research publishes Inbox cards through completion hooks. Interactive Pi and CLI turns converge on `runSession` for context and completion. The project-memory store currently contains preferences and corrections. Previous conversation text lives in saved sessions.
+- Connections already opens the system browser for configured OAuth providers. Client credentials are supplied through configuration, and the host vault stores grants. The current UI has limited visibility into what happens after the browser opens.
+
+## System impact
+
+- Chat Markdown stays a presentation change. Saved and copied message text remains the original Markdown. Past-session recall derives request context from the transcript store, with the existing project memory toggle controlling retrieval on the host.
+- Persisted terminal run state triggers completion delivery. Windows stores the login registration. Electron owns machine-local notification settings and opens the appropriate session or report when an alert is clicked. Inbox remains the host’s durable activity and approval record.
+- Inbox dismissal adds a timestamp to eligible cards through one host operation. Card IDs, review decisions, and deduplication keys still resolve. The OAuth service owns short-lived sign-in attempts and durable grants. Connector cards reflect that state after navigation or reconnect.
+
+## Approach and changes
+
+1. **Render user messages as Markdown.** Update `src/main.jsx`, `src/DocumentPreview.jsx`, and chat styles to reuse the existing Marked and DOMPurify renderer with a user-bubble variant. Update `standalone/UserMessage.jsx` to reuse the standalone sanitized rendering path. Format headings, lists, tables, links, and fenced code in persisted and pending messages. Keep user-supplied HTML inert, block automatic remote image loads in user bubbles, and preserve raw copy, message timestamps, and attachments.
+2. **Notify on completion.** In `server/index.mjs`, emit a small typed completion event after the final interactive model turn is persisted. In `server/deep-research.mjs`, publish report-ready completion after the terminal save, with distinct text for a report with insufficient evidence. Retain the existing Inbox cards for research and background workflows. In `desktop/main.cjs`, `desktop/preload.cjs`, and the Settings navigation in `src/main.jsx`, deliver one native toast per completed model turn or research attempt, including while the desktop is hidden. Add a master switch and separate switches for model replies and research, enabled by default. Use generic toast text with IDs for click routing. Failed, stopped, or interrupted work keeps its existing status and Inbox handling. Reconnect, startup, or renderer reload does not replay old toasts. Desktop is the native delivery surface for this release. Paired devices continue to receive host status and Inbox updates. [Electron notifications](https://www.electronjs.org/docs/latest/tutorial/notifications)
+3. **Put the Enhanced Research header on the new layout.** In `server/research-templates.mjs` and `server/deep-research.mjs`, add the branded header to the current Enhanced Research starter, retain the `extended` ID, and promote the revision only when the active template matches a known built-in default. Preserve custom template precedence and existing run snapshots. Add an Enhanced Research banner derived from the existing branded design in `public/research-templates/`. Update `src/DeepResearchPanel.jsx`, `server/research-export.mjs`, and `server/styled-export.mjs` so the same header renders in report preview, Library, and portable exports, including offline bundles. Retain legacy asset paths and update `docs/deep-research.md`.
+4. **Add Windows startup preferences.** Add **Launch at Windows sign-in** and **Start in tray** to desktop Settings. Use validated preload IPC and `app.getLoginItemSettings` and `app.setLoginItemSettings` in `desktop/main.cjs`. Register the packaged executable with a login-launch argument and start the window hidden for the tray option. Default to manual startup. Use the existing tray, host startup, and single-instance handling. A manual launch opens the window, including when a tray instance already runs. Reconcile changes made in Windows Settings and report failed writes in the app. [Electron app API](https://www.electronjs.org/docs/latest/api/app)
+5. **Refresh Automations suggestions.** Update `src/automation-suggestions.mjs` and `src/DailyAutomationIdeas.jsx`. Add project progress digests, research follow-ups, documentation checks, and release preparation. Keep the daily rotation, reserve part of the list for the best relevant matches, and rotate the remaining slots across distinct categories. Use available projects and recent session titles. Prefill the existing schedule form and require the user to save it before anything is scheduled.
+6. **Add Inbox Clear All.** Wire `src/Inbox.jsx` through the existing `/api/inbox/action` route in `server/index.mjs` to a batched mutation in `server/workspace.mjs`. Clear notifications and resolved history in the selected project or All projects scope, regardless of search text. Keep pending approvals visible. Use a soft dismissal marker, backed by the same authorization and project visibility rules as the Inbox. Update `server/inbox-types.mjs` and badge counts, clear stale selection, and broadcast once after a successful save. New activity appears normally.
+7. **Make browser sign-in the primary OAuth action.** Update `src/ConnectionsPanel.jsx`, `desktop/preload.cjs`, `server/connections.mjs`, and the connection routes in `server/index.mjs`. Open the default browser with an acknowledged launch result. Track pending, connected, declined, expired, and failed attempts with retry and cancel. Reuse the encrypted vault, one-use state, PKCE, and the registered loopback or approved HTTPS callback. Bind each attempt to its provider and exact redirect. Prevent callback and refresh races from reviving disconnected accounts. Preserve existing setups and expose custom client configuration when credentials are required. One-click Gmail sign-in for distributed builds depends on provisioning an approved Google OAuth client and applicable verification. Paired clients direct the user to the desktop to complete local-loopback sign-in. [Google desktop OAuth](https://developers.google.com/identity/protocols/oauth2/native-app), [Gmail scopes](https://developers.google.com/workspace/gmail/api/auth/scopes), [Google Workspace data policy](https://developers.google.com/workspace/workspace-api-user-data-developer-policy)
+8. **Add YouTube Music under Connections.** Extend `server/connections.mjs`, `server/connector-reads.mjs`, `src/ConnectionsPanel.jsx`, and `CONNECTORS.md`. Use the official YouTube Data API with separate Google OAuth configuration and `youtube.readonly`. Browse authenticated user-owned playlists and available item metadata, then open supported links in YouTube Music. Keep browse data transient. Handle empty results, unavailable items, access loss, and pagination. Disconnect clears visible data and revokes the dedicated grant. Provision a separate Google Cloud project so revocation leaves Gmail, Drive, and Calendar connected. [Shared playlists](https://support.google.com/youtubemusic/answer/7205933), [Playlists API](https://developers.google.com/youtube/v3/docs/playlists/list), [Playlist items API](https://developers.google.com/youtube/v3/docs/playlistItems/list), [YouTube developer policies](https://developers.google.com/youtube/terms/developer-policies)
+9. **Recall earlier sessions in the same project.** Extend `server/project-memory.mjs` and the shared turn context in `server/index.mjs`. Derive bounded excerpts from saved interactive sessions on demand, using the most recent substantive prior session for “what did we do last time?” and relevant recent excerpts for topic-specific follow-ups. Include title and date, treat excerpts as historical context, exclude the active session, other projects, headless runs, raw tool output, attachments, and credential-like text, and cap both scan and prompt size. Existing saved sessions are eligible immediately. Update `src/ProjectMemory.jsx` to explain what the toggle and clearing saved preferences do. Reuse the same recall selector in `standalone/main.jsx` for local projects and pass excerpts only to the request. Verify that disabling memory or deleting the source session takes it out of future recall. Keep the behavior available in both Plan and Build turns, including when switching supported model providers.
+
+## Verification
+
+- Run `npm.cmd test` and `npm.cmd run build`. Extend existing focused suites for research templates and exports, Inbox links and scope, automation suggestion ranking, connection lifecycle, and project memory. Use controlled providers for failure, cancellation, retries, and concurrent updates.
+- In desktop and standalone chat, test an existing message and a fresh send with a table, links, code, unsafe HTML, a wide block, and attachments. Check raw copy and narrow widths. Complete a research run with the new template. Check preview, Library, offline assets and styled export, then load a legacy report and a custom template.
+- In an installed Windows build, verify the NSIS Start-menu registration for notifications, turn both categories off and back on, test a response and research run with the window hidden, click each toast, and reload or reconnect while a turn finishes. Verify Windows sign-in startup in normal and tray modes, manual opening, and a second launch. Verify a disabled startup entry stays disabled across restart.
+- Run `node tests/ui-connectors.mjs`, `node tests/ui-deep-research.mjs`, and `node tests/ui-project-pins-automations.mjs` after building. Exercise sign-in success, rejection, expiry, cancellation, replay, refresh after disconnect, and stale results with fixtures. Use provisioned test accounts to verify the installed app can connect Gmail and YouTube Music, open a supported playlist, and disconnect YouTube Music independently. Check the paired-client sign-in path.
+- Create an earlier project session with a distinctive decision, restart, open a new session, and ask what happened previously. Verify the answer identifies the decision and its source. Repeat across Pi and a CLI adapter, in a second project, in a no-project chat, with memory off, after deletion, and with missing history. Use `tests/ui-android-provider-send.mjs` for standalone provider-request coverage and verify recall locally on Android.
+
+## Approval
+
+Approved. Clear All keeps pending approvals visible. YouTube Music connects the account, browses supported playlists, and opens them in YouTube Music.
+
+## Approved follow-up · Adjustable reference file size
+
+- Add **Reference file size limit** under **Settings → Runtime**, with a default of 5 MB and choices from 1 MB to 20 MB. Store the setting on the Workbench host so desktop and paired clients use the same limit. Apply it to project files added through `@` and **Send to Agent**.
+- In `server/composer.mjs` and `server/workspace.mjs`, validate the project file and its byte size before reading. Reuse the existing inline context budget for small files and excerpts. For larger files, provide the validated project-relative path and a bounded excerpt so the agent can read relevant sections on demand. Preserve existing saved excerpts, line selections, and non-file references. Keep composer uploads and project-context uploads on their existing separate limits.
+- Verify that a pre-upgrade profile accepts a file up to 5 MB, rejects a file just over the selected limit, persists an edited limit across restart, applies it on a paired client, and sends bounded context for multiple large references. Check invalid settings, private files, path escapes, deleted files, explicit line selections, and previously saved references.
+
+## Implementation and verification
+
+- Implemented the approved Workbench changes and the adjustable project-reference limit. The Windows notification and startup settings are under **Settings → Desktop**. The reference size setting is under **Settings → Runtime → Project references**.
+- Desktop and standalone production builds passed. Browser smoke checks passed for Markdown, the reference limit setting, Automations, OAuth cancellation, and Deep Research template persistence. Also verified the loopback callback on an isolated host port and ran the standalone Android bridge fixture.
+- Focused suites passed for project recall through a Codex fixture, per-turn completion events, scoped Inbox clearing, reference-size boundaries, paired settings access, Windows preference logic, and mocked connections. The full suite reported 120 passes, 2 skips, and 3 failures. The research rename failure passed on focused retry. The two Git fixtures continued to fail on local clone and push.
+- Electron UI checks could not launch in this environment. Installed Windows notifications and sign-in startup, physical Android, and live Google account authorization remain pending. Distributed one-click sign-in requires provisioned OAuth clients and provider verification where applicable.
+
+---
+
 # Provider model discovery and Solo Dev hosting
 
 ## Summary
@@ -228,3 +286,100 @@ Approved. Implemented SVG validation and previews, file drops, styled exports, D
 - New focused tests passed, including a real Pi turn against a mock provider, CLI adapter fixtures, delegation scope and preview access.
 - The full suite encountered Windows Git path and filesystem permission failures and intermittent rename errors in existing research tests. The OpenCode integration test passed after launching simple Node shims directly.
 - Live external CLI delegation and physical Android device behavior still require provider and device verification.
+
+# Library list scrolling and DESIGN.md previews
+
+## Summary
+
+Make Library lists independently scrollable with readable, nonshrinking rows across all sections. Correct the sample preview’s interpretation of DESIGN.md tokens while preserving the original document.
+
+## Context
+
+- `src/LibraryWorkspace.jsx` renders every section through the shared list and detail panes. `src/library.css` bounds the pane, but its grid rows can shrink and clip labels. The mobile breakpoint currently removes the list bound and opens details in `LibraryModal`.
+- `src/DesignPreview.jsx` parses YAML frontmatter into a bounded flat token list and generates a sandboxed sample iframe using `src/design-sample.js`. Broad token matches can mix light and dark palettes or treat letter spacing as padding. The screenshot is consistent with these issues. The exact affected source files have not been supplied.
+
+## System impact
+
+Library storage, search, selection, and exports remain unchanged. CSS owns scrolling and row sizing. The existing token-to-sample function owns preview interpretation, with deterministic defaults and bounded validation. The original Markdown stays visible and unchanged. The iframe keeps its sandbox and content security policy.
+
+## Approach
+
+1. Make shared list rows retain their natural readable height and scroll the list when it exceeds its available space. Keep search visible and detail scrolling independent on desktop. Use a viewport-bounded list on small screens while retaining the existing detail modal and normal page navigation.
+2. Resolve preview tokens by explicit semantic role and palette, with deterministic precedence. Keep layout gutters and card spacing independent of typography spacing. Validate supported values and use readable foreground and accent fallbacks when supplied colors have insufficient contrast. Preserve the Markdown document below the sample and explain fallback behavior.
+3. Keep source parsing bounded and handle absent or malformed frontmatter gracefully. Preserve the existing sandbox and reject unsafe CSS values.
+
+## Changes
+
+- `src/library.css` — prevent shrinking list rows, make overflow scrollable across all Library sections, and adjust responsive bounds without clipping labels.
+- `src/LibraryWorkspace.jsx` — add accessible list labeling or scroll-region focus support where needed. Preserve selection, filtering and modal behavior.
+- `src/design-sample.js` — replace broad token matching with semantic role and palette selection, validate color and spacing values, and separate structural spacing from typography tokens. Apply contrast-safe defaults.
+- `src/DesignPreview.jsx` — retain original Markdown and token display, surface parse or fallback information, and preserve iframe isolation.
+- `tests/appearance-session.test.mjs` and focused preview tests — cover nested light/dark colors, zero letter spacing, unsafe values and missing or malformed metadata. Add a browser regression for long Library lists and representative previews.
+
+## Verification
+
+- Run focused Node tests and `npm run build`.
+- In the Library UI, populate long lists in multiple sections. Verify labels remain readable, the last item is reachable, search works, and detail scrolling stays independent.
+- Check narrow screens, touch scrolling, modal opening and closing, keyboard access and short viewport heights.
+- Check light and dark design samples, conflicting palettes, zero spacing and invalid metadata. Confirm readable cards and controls, stable layout spacing and unchanged source content.
+
+## Approval
+
+The user confirmed the preview should show a readable sample using design tokens and approved the combined plan. The affected example was named Resend.
+
+# Goodstuff Work authentication and user access management
+
+## Summary
+
+Add mandatory Supabase email/password authentication and administrator approval to Windows, Android and web. Keep workspace data local and retain the Library fixes in the preceding plan.
+
+## Context
+
+- The Goodstuff organization owns the newly created Goodstuff Work project. The user identified `marketing@titangw.co.za` as the first administrator. The migration and bootstrap are applied as recorded below.
+- `server/index.mjs` currently accepts loopback access, paired-device credentials and a legacy token. It also upgrades WebSockets and exposes separately authenticated internal routes. `src/main.jsx` loads state and opens the socket at startup.
+- `desktop/main.cjs` hosts the local service. `standalone/main.jsx` is a separate browser/Android client with local storage and direct model access. Android's `MainActivity.java` hosts the standalone app in a WebView with restricted navigation.
+- Supabase sessions and JWTs authenticate users. Approval and bans need live database checks because previously issued tokens can remain valid. See [sessions](https://supabase.com/docs/guides/auth/sessions), [RLS](https://supabase.com/docs/guides/database/postgres/row-level-security) and [redirects](https://supabase.com/docs/guides/auth/redirect-urls).
+
+## System impact
+
+- Supabase owns identity and access status. Local workspace stores remain unchanged and are shared within an installation. This adds no cloud sync, billing or team features.
+- All app entry points require online verification. Check status at startup, login, periodically and on protected host operations. A failed check locks the UI, closes active sockets and prevents further protected actions. Stop or suspend local interactive work on revocation, and define cleanup for running jobs and terminals.
+- Local installations remain under the machine owner's control. Modified clients, direct filesystem access and already copied data cannot be prevented by an app gate. A local user with OS control can bypass local restrictions. Server-side Supabase policies protect hosted account data.
+
+## Approach
+
+1. Create a migration for private account-access records keyed to Auth user IDs. Default new registrations to pending. Use live approval, ban expiry and administrator checks in narrowly granted database functions. Protect records with RLS, explicit grants, fixed search paths and no user-editable role claims. Restrict admin mutations and audit changes. Prevent removing or banning the last administrator.
+2. Bootstrap the first administrator through a trusted migration or operator action targeting the verified account UUID. Never promote the first signup automatically. Apply migrations to the confirmed project with the connected tools and verify grants and policies.
+3. Add a shared Auth client and login, registration, reset and approval screens for desktop/web and standalone Android/web. Use only the project URL and publishable key in clients. Store refresh credentials using platform-appropriate secure storage, handle session restoration and recovery callbacks, and lock on verification failure. Configure exact allowed redirects for supported platforms where management access permits.
+4. Require verified user identity and live access status at the local host's protected HTTP and WebSocket boundaries. Use a scoped session exchange or bearer transport appropriate to the existing same-origin client, with short-lived socket tickets if needed. Preserve independent authentication for narrowly scoped agent, webhook, pairing and OAuth callback routes. Paired devices must also have an approved account. Disable legacy bypasses for protected operations.
+5. Provide an administrator-only interface backed by authorized RPCs for listing email, registration date, approval and ban status, approving, temporarily or indefinitely banning, and unbanning. Validate inputs and permissions on the database side on every operation. Never ship service-role keys. Recheck status after changes.
+
+## Changes
+
+- `supabase/migrations/` and configuration documentation — account records, secure registration trigger, access checks, admin RPCs, audit trail and trusted bootstrap procedure.
+- New shared auth and access modules, login screens and admin interface — connect both `src/main.jsx` and `standalone/main.jsx` before workspace loading. Preserve local data during lock and logout.
+- `server/index.mjs` and host auth helpers — enforce access before dispatch and socket upgrade, revalidate active sessions, preserve narrowly scoped internal routes and clean up on lock.
+- `desktop/main.cjs`, `desktop/preload.cjs`, Android `MainActivity.java` and build configuration — safe session storage, validated recovery links, platform configuration and packaging without privileged secrets.
+- Tests — database authorization and bootstrap checks, auth lifecycle fixtures, host route/socket tests, desktop and standalone UI coverage.
+
+## Verification
+
+- Test registration, email confirmation, approval, restoration, password reset, logout, temporary and indefinite bans, expiry and unban.
+- Test self-promotion and status tampering through direct API calls, anonymous access, non-admin RPC calls, revoked access during active sessions and network failure. Verify protected routes and existing sockets fail closed.
+- Run focused tests, `npm test`, `npm run build`, and supported Windows and Android builds. Exercise the web and desktop flows with a configured test project. Report live checks or platform builds that cannot run.
+- Verify existing chats, projects, files, settings and agents survive lock and re-login. Check Library scrolling and design previews from the preceding plan.
+
+## Approval and dependencies
+
+Approved by the user. Create the new project in Goodstuff. Recommend London (`eu-west-2`) for South African users as a practical available region, with latency dependent on network routing. Supabase does not offer a South African primary region in its current list. Follow the Supabase cost confirmation flow if applicable and wait for `ACTIVE_HEALTHY` before migrations. The first administrator is `marketing@titangw.co.za`, who must register and verify ownership before trusted promotion. No GitHub push or release publication is planned.
+
+## Implementation and verification
+
+- Implemented shared Library list scrolling and semantic, contrast-aware DESIGN.md previews. The browser regression passed for long lists, search, preview contrast and the mobile detail modal.
+- Created the Goodstuff Work Supabase project in London and applied `supabase/migrations/202612300001_work_access.sql`. Private access tables, RLS, audited administrator RPCs and the one-time verified-email bootstrap are in place.
+- Added account gates, session storage, access enforcement, administrator management and recovery UI across desktop, web and Android. Local workspace data remains local.
+- Live tests with temporary accounts passed login, pending denial, nonadministrator denial, approval, temporary ban, unban, refresh and logout revocation. Test accounts were removed. SQL permission checks also passed.
+- Web and standalone production builds and Android debug assembly passed. An unsigned Windows unpacked build was produced with executable resource editing disabled. Physical device installation and email delivery were not verified.
+- Supabase connector access did not expose redirect allowlisting or SMTP configuration. Configure these as described in `docs/work-auth.md`. The first administrator must register and verify the specified email. No GitHub push or release publication was performed.
+- The complete test suite passed with 129 tests and 2 skipped. Added a Debian package target and `build:ubuntu` script. Ubuntu packaging and runtime verification require a Linux build environment, which is unavailable on this Windows host. See `docs/ubuntu-build.md`.
+- Updated 0.5.5 Windows NSIS and Android debug APK artifacts are in `release/0.5.5-auth/` with SHA-256 checksums. The Windows installer is unsigned and executable resource editing was disabled. Neither installer was tested on a physical device.

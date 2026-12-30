@@ -16,9 +16,9 @@ async function downloadBundle(id){
 }
 export function ReportPreview({run}){
  const branded=run.template?.format==='goodstuff-v1'&&['quick','deep','extended'].includes(run.mode);
- const banner=branded&&run.report.startsWith('![Goodstuff Work: ')&&run.report.match(/^!\[[^\n]*\]\((quick|deep|extended)-banner\.svg\)\s*/);
+ const banner=branded&&run.report.match(/^!\[(Goodstuff Work: [^\n\]]+)\]\(((?:quick|deep|extended|enhanced)-banner\.svg)\)\s*/);
  return <div className="research-report">
-  {banner&&<img className="research-banner" src={'/research-templates/'+banner[1]+'-banner.svg'} alt="Goodstuff Work research banner"/>}
+  {banner&&<img className="research-banner" src={'/research-templates/'+banner[2]} alt={banner[1]}/>}
   <MessageMarkdown text={banner?run.report.slice(banner[0].length):run.report}/>
  </div>;
 }

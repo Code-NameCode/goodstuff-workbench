@@ -11,7 +11,7 @@ export default function DailyAutomationIdeas({state,projectId,onChoose}){
  const ideas=dailyAutomationSuggestions(state,new Date(),projectId);
  return <section className="daily-automation-ideas" aria-label="Daily automation suggestions">
   <div className="section-heading"><h2>Suggested automations</h2><span className="sub">Refreshes daily</span></div>
-  <p className="sub">Based on your project and recent chat activity. Review each task before scheduling.</p>
+  <p className="sub">Suggestions use project details and recent session titles. Choose Set up to review the task and schedule.</p>
   <div className="automation-ideas-grid">{ideas.map(idea=>{
    const project=state.projects.find(p=>p.id===idea.projectId);
    return <article className="automation-idea" key={idea.id}>

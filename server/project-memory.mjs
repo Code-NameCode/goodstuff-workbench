@@ -1,4 +1,5 @@
 import {randomUUID} from 'node:crypto';
+import {projectSessionRecall} from './project-recall.mjs';
 
 const limit=80;
 const sensitive=/(?:api[ _-]?key|password|secret|token|bearer|-----BEGIN|https?:\/\/|\b[A-Za-z0-9_-]{32,}\b)/i;
@@ -58,5 +59,8 @@ export function createProjectMemory({db,findProject,changed}){
   return '\n\nProject memory (user preferences and corrections for this project only). Use as guidance; verify code and follow the current request. Check changes for small mistakes relevant to these notes.\n'+entries.map(entry=>'- '+entry.text).join('\n');
  }
  function removeProject(id){if(db.projectMemory)delete db.projectMemory[id];}
- return {get,learn,update,prompt,removeProject};
+ function recall(id,sessionId,prompt){
+  return get(id).enabled?projectSessionRecall(db.sessions||[],{projectId:id,sessionId,prompt}):'';
+ }
+ return {get,learn,update,prompt,recall,removeProject};
 }

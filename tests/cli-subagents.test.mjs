@@ -5,6 +5,16 @@ import os from 'node:os';
 import path from 'node:path';
 import {createSubagents} from '../server/subagents.mjs';
 
+test('invalid delegation context is reported as failed activity',async()=>{
+ const events=[],service=createSubagents({findProject:()=>({path:'.'}),safeFile:()=>{throw Error('Denied');}});
+ const grant=service.grant({projectId:'project',agent:{kind:'pi'},onEvent:e=>events.push(e)});
+ try{
+  await assert.rejects(service.call(grant.token,{task:'Review',paths:['../private']}),/Private paths/);
+  assert.deepEqual(events.map(e=>e.status),['failed']);
+  assert.match(events[0].detail,/Private paths/);
+ }finally{grant.close();}
+});
+
 test('CLI delegation adapters run bounded reviews with provider restrictions',async()=>{
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'workbench-cli-delegate-'));
  try{

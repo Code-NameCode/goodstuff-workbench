@@ -59,16 +59,17 @@ export function startPiTurn({record,project,model,providers,connections,data,pla
     customTools.push(...githubAgentTools(Type,client));
    }
    if(connections&&!skillOnly&&!childOnly){
-    const connected=()=>connections.list().filter(c=>c.connected).map(({id,name})=>({id,name}));
+    const connected=()=>connections.list().filter(c=>c.connected&&c.agentAccess!==false).map(({id,name})=>({id,name}));
+    function requireConnected(id){if(!connected().some(service=>service.id===id))throw Error('This service is unavailable to the agent.');}
     customTools.push(
      {name:'connected_services',label:'Connected services',description:'List the user’s connected read-only services.',parameters:Type.Object({}),
       execute:async()=>({content:[{type:'text',text:JSON.stringify(connected())}],details:{}})},
      {name:'search_connected_service',label:'Search connected service',description:'Search or browse a connected service. Use only when relevant to the user request.',
       parameters:Type.Object({service:Type.String(),query:Type.Optional(Type.String()),cursor:Type.Optional(Type.String())}),
-      execute:async(_id,args)=>({content:[{type:'text',text:JSON.stringify(await connections.browse(args.service,args.query,args.cursor))}],details:{}})},
+      execute:async(_id,args)=>{requireConnected(args.service);return {content:[{type:'text',text:JSON.stringify(await connections.browse(args.service,args.query,args.cursor))}],details:{}};}},
      {name:'read_connected_item',label:'Read connected item',description:'Read an item from a connected service using its ID.',
       parameters:Type.Object({service:Type.String(),itemId:Type.String()}),
-      execute:async(_id,args)=>({content:[{type:'text',text:JSON.stringify(await connections.read(args.service,args.itemId))}],details:{}})}
+      execute:async(_id,args)=>{requireConnected(args.service);return {content:[{type:'text',text:JSON.stringify(await connections.read(args.service,args.itemId))}],details:{}};}}
     );
    }
    if(browserGrant&&browserService&&!childOnly){

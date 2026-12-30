@@ -17,9 +17,9 @@ try{
  browser=await chromium.launch({executablePath:process.env.CHROME_PATH||(process.platform==='win32'?'C:/Program Files/Google/Chrome/Application/chrome.exe':chromium.executablePath()),headless:true});
  const page=await browser.newPage();await page.goto('http://127.0.0.1:'+server.address().port);
  await page.locator('#startup-splash').waitFor({state:'hidden'});
- const nav=page.getByRole('navigation',{name:'Workspace navigation'});
+ await page.getByRole('button',{name:'Workspace tools',exact:true}).click(); const nav=page.getByRole('navigation',{name:'Workspace tools'});
  const labels=await nav.getByRole('button').allTextContents();
- assert.equal(labels.indexOf('Library'),labels.indexOf('Deep Research')+1);
+ assert.ok(labels.indexOf('Deep Research')<labels.indexOf('Library'));
  assert.equal(labels.indexOf('Inbox'),labels.indexOf('Library')+1);
  await nav.getByRole('button',{name:'Library',exact:true}).click();
  await page.getByRole('button',{name:'Save a research report'}).click();
@@ -55,7 +55,7 @@ try{
  await page.getByRole('button',{name:'Save item'}).click();
  await page.getByRole('heading',{name:'notes.txt',level:3}).waitFor();
  const rows=await page.evaluate(async()=>await (await fetch('/api/library')).json());assert.equal(rows.length,6);
- await page.reload();await page.getByRole('navigation',{name:'Workspace navigation'}).getByRole('button',{name:'Library',exact:true}).click();
+ await page.reload();await page.getByRole('button',{name:'Workspace tools',exact:true}).click();await page.getByRole('navigation',{name:'Workspace tools'}).getByRole('button',{name:'Library',exact:true}).click();
  await page.getByRole('button',{name:/Research fixture/}).click();
  await page.getByRole('heading',{name:'Research fixture',level:3}).waitFor();
  console.log('Library navigation, imports and persistence passed.');

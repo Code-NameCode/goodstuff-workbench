@@ -2,6 +2,8 @@ const idPattern=/^[a-zA-Z0-9_-]{1,200}$/;
 const safeId=id=>{if(!idPattern.test(String(id)))throw Error('Invalid item ID.');return encodeURIComponent(id);};
 const clean=(value,max=500)=>String(value||'').slice(0,max);
 const item=(id,title,subtitle='',url='')=>({id,title:clean(title)||'Untitled',subtitle:clean(subtitle),url:clean(url,2048)});
+const youtube='https://youtube.googleapis.com/youtube/v3/';
+const musicPlaylist=id=>'https://music.youtube.com/playlist?list='+safeId(id);
 
 // Each connector has a fixed upstream origin. Queries and IDs never become URLs.
 export function createConnectorReads({request,gmailBrowse,gmailThread}){
@@ -10,6 +12,15 @@ export function createConnectorReads({request,gmailBrowse,gmailThread}){
   async browse(id,query='',cursor=''){
    query=clean(query);cursor=clean(cursor,2048);
    if(id==='gmail')return gmailBrowse(query,cursor);
+   if(id==='ytmusic'){
+    const url=new URL(youtube+'playlists');
+    url.search=new URLSearchParams({part:'snippet,contentDetails',mine:'true',maxResults:'50',
+     fields:'nextPageToken,items(id,snippet(title),contentDetails(itemCount))',...(cursor?{pageToken:cursor}:{})});
+    const data=await json(id,url);
+    const items=(data.items||[]).filter(playlist=>idPattern.test(playlist.id||'')).map(playlist=>
+     item(playlist.id,playlist.snippet?.title,(playlist.contentDetails?.itemCount??0)+' items',musicPlaylist(playlist.id)));
+    return {items,next:data.nextPageToken||null};
+   }
    if(id==='gdrive'){
     const u=new URL('https://www.googleapis.com/drive/v3/files');
     u.search=new URLSearchParams({fields:'nextPageToken,files(id,name,mimeType,modifiedTime,webViewLink)',pageSize:'50',
@@ -44,8 +55,20 @@ export function createConnectorReads({request,gmailBrowse,gmailThread}){
    }
    throw Error('Unknown connector.');
   },
-  async read(id,key){
+  async read(id,key,cursor=''){
    const k=safeId(key);
+   if(id==='ytmusic'){
+    const playlistUrl=new URL(youtube+'playlists');
+    playlistUrl.search=new URLSearchParams({part:'snippet',id:key,fields:'items(id,snippet(title,description))'});
+    const metadata=(await json(id,playlistUrl)).items?.find(playlist=>playlist.id===key);
+    if(!metadata)throw Error('This playlist is unavailable.');
+    const itemsUrl=new URL(youtube+'playlistItems');
+    itemsUrl.search=new URLSearchParams({part:'snippet',playlistId:key,maxResults:'50',fields:'nextPageToken,items(id,snippet(title,videoOwnerChannelTitle))',
+     ...(cursor?{pageToken:clean(cursor,2048)}:{})});
+    const data=await json(id,itemsUrl);
+    return {id:key,title:clean(metadata.snippet?.title)||'Playlist',url:musicPlaylist(key),text:clean(metadata.snippet?.description,4000),
+     items:(data.items||[]).map(entry=>item(entry.id,entry.snippet?.title||'Unavailable item',entry.snippet?.videoOwnerChannelTitle)),next:data.nextPageToken||null};
+   }
    if(id==='gmail'){
     const t=await gmailThread(key);
     return {title:t.messages.at(-1)?.subject||'Gmail thread',text:t.messages.map(m=>m.from+' · '+m.date+'\n'+m.text).join('\n\n')};

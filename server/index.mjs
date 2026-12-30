@@ -1,4 +1,5 @@
 import http from 'node:http';
+import {createWorkAuth} from './work-auth.mjs';
 import {pipeline as pipelineBackup} from 'node:stream/promises';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -27,6 +28,7 @@ import {openLocalFile} from './open-local-file.mjs';
 import {createProjectPreviews} from './project-preview.mjs';
 import {createProjectContext} from './project-context.mjs';
 import {createProjectMemory} from './project-memory.mjs';
+import {maxReferenceFileMB,projectReferenceFile,referenceFileLimit,validReferenceFileMB} from './reference-files.mjs';
 import {createCouncil,collectCouncilContext} from './council.mjs';
 import {createDeepResearch,researchAgents} from './deep-research.mjs';
 import {researchBundle} from './research-export.mjs';
@@ -135,6 +137,10 @@ function clientState(){
  return visible;
 }
 function changed(){save();broadcast('state',clientState());}
+function publishCompletion(event){
+ try{globalThis.workbenchCompletion?.(event);}
+ catch(error){console.error('Desktop notification:',error.message);}
+}
 const managedSkills=createManagedSkills(db,changed);
 const availableSkills=(projectPath,includeBuiltin=true)=>skillsFor(projectPath,managedSkills.catalog({builtinSkill:includeBuiltin})).filter(skill=>includeBuiltin||skill.name!=='skills');
 function findProject(pid){const p=db.projects.find(x=>x.id===pid);if(!p)throw Error('Project not found');return p;}
@@ -232,7 +238,8 @@ function startImageGeneration(body){
    output.imageGeneration.status=cancelled?'cancelled':'failed';
    if(error.retryAfter)output.imageGeneration.retryAfter=error.retryAfter;
    session.status=cancelled?'stopped':'failed';
-  }finally{runs.delete(session.id);delete session.imageGenerating;session.updated=now();changed();}
+  }finally{runs.delete(session.id);delete session.imageGenerating;session.updated=now();changed();
+   if(session.status==='completed')publishCompletion({kind:'model',id:session.id,title:'Image ready'});}
  })();
  return session;
 }
@@ -247,7 +254,11 @@ const projectMemory=createProjectMemory({db,findProject,changed});
 const council=createCouncil({db,changed,providers:piProviders,data,findProject:activeProject,contextFor:(project,question)=>collectCouncilContext({project,question,safeFile,db,projectContext:projectContextFiles,projectMemory})});
 const researchSearch=createResearchSearch({data});
 const research=createDeepResearch({data,findProject:activeProject,providers:piProviders,search:researchSearch,broadcast,
- onComplete:r=>workspace.card({projectId:r.projectId,kind:'run',title:(r.status==='incomplete'?'Research needs evidence · ':'Research complete · ')+r.question,summary:'Your '+r.mode+' research report is ready.',runId:r.id,key:'research:'+r.id}),
+ onComplete:r=>{
+  const title=r.status==='incomplete'?'Research finished with limited evidence':'Research complete';
+  publishCompletion({kind:'research',id:r.id,projectId:r.projectId,title});
+  workspace.card({projectId:r.projectId,kind:'run',title:title+' · '+r.question,summary:'Your '+r.mode+' research report is ready.',runId:r.id,key:'research:'+r.id});
+ },
  onFailure:r=>workspace.card({projectId:r.projectId,kind:'run',title:'Research interrupted · '+r.question,summary:r.error||r.stage,runId:r.id,key:'research:'+r.id+':'+Date.now()})});
 const library=createLibrary({data});
 function libraryAttachments(ids){
@@ -344,7 +355,9 @@ function runSession(session,prompt,options={}){
  if(project.kind==='self'&&options.headless){session.status='failed';session.messages.push({role:'system',text:'Interface editing requires an interactive session.',at:now()});changed();options.onFinished?.(session);return;}
  const baseline=standalone?null:workspace.snapshot(session.projectId);
  const pending=standalone||options.headless?{text:'',included:{}}:pair.pending(session);
- const finish=()=>{if(standalone){const reply=session.messages.findLast(message=>message.role==='assistant');if(reply){const files=chatFiles.collect(session,now());if(files.length)reply.files=[...(reply.files||[]),...files];}}if(!standalone&&session.status==='completed')pair.delivered(session,pending.included);changed();try{if(!standalone)workspace.collect(session,baseline,session.messages.filter(m=>m.role==='assistant'||m.role==='system').at(-1)?.text||'');}catch(e){console.error('Run review collection:',e.message);}options.onFinished?.(session);if(!skillRequest&&project.kind==='self'&&session.status==='completed'&&session.mode==='build')selfEdit.build({sessionId:session.id}).catch(e=>console.error('Interface validation:',e.message));};
+ const finish=()=>{if(standalone){const reply=session.messages.findLast(message=>message.role==='assistant');if(reply){const files=chatFiles.collect(session,now());if(files.length)reply.files=[...(reply.files||[]),...files];}}if(!standalone&&session.status==='completed')pair.delivered(session,pending.included);changed();
+  if(!options.headless&&session.status==='completed')publishCompletion({kind:'model',id:session.id,title:'Model reply ready'});
+  try{if(!standalone)workspace.collect(session,baseline,session.messages.filter(m=>m.role==='assistant'||m.role==='system').at(-1)?.text||'');}catch(e){console.error('Run review collection:',e.message);}options.onFinished?.(session);if(!skillRequest&&project.kind==='self'&&session.status==='completed'&&session.mode==='build')selfEdit.build({sessionId:session.id}).catch(e=>console.error('Interface validation:',e.message));};
 
  const agent=agents.find(a=>a.id===session.agent);
  if(!agent?.installed){session.status='unavailable';session.messages.push({role:'system',text:'Install '+(agent?.name||session.agent)+' on the host and refresh agents to run this session.',at:now()});finish();return;}
@@ -359,9 +372,10 @@ function runSession(session,prompt,options={}){
  });
  const attached=[...(options.attachments||[]).map(file=>'--- '+file.name+' ---\n'+file.text),...uploaded].join('\n');
  const artifactInstruction=standalone?'\n\nTo create a viewable file for this chat, put the finished file directly in the artifacts folder in the current working directory. Use a new filename for each output. Supported previews include HTML, Markdown, PDF, DOCX, XLSX, and common image formats.':'';
- const projectContext=standalone?'':(skillRequest?'':projectContextFiles.prompt(project.id)+projectMemory.prompt(project.id))+workspace.refs(project.id,options.referenceIds||[])+pending.text;
+ const recall=standalone||options.headless||skillRequest?'':projectMemory.recall(project.id,session.id,prompt);
+ const projectContext=standalone?'':(skillRequest?'':projectContextFiles.prompt(project.id)+projectMemory.prompt(project.id)+recall)+workspace.refs(project.id,options.referenceIds||[])+pending.text;
  const skills=availableSkills(standalone?null:project.path,skillRequest);
- context=expandContext(standalone?null:project.path,prompt,skills)+projectContext+(attached?'\n\nAttached text files:\n'+attached:'')+(skillRequest?(skillDraft?.text||''):artifactInstruction)+(options.context||'')+(!skillRequest&&project.kind==='self'?'\n\nWorkbench self-edit project: edit the frontend in src/, public/, or index.html within this working copy only. Do not modify the running installation, server, credentials, dependency files or app data. Successful Build turns automatically compile a staged release for human review. Do not activate it yourself.':'');}catch(e){session.status='failed';session.messages.push({role:'system',text:e.message,at:now()});finish();return;}
+ context=expandContext(standalone?null:project.path,prompt,skills,referenceFileLimit(db.settings))+projectContext+(attached?'\n\nAttached text files:\n'+attached:'')+(skillRequest?(skillDraft?.text||''):artifactInstruction)+(options.context||'')+(!skillRequest&&project.kind==='self'?'\n\nWorkbench self-edit project: edit the frontend in src/, public/, or index.html within this working copy only. Do not modify the running installation, server, credentials, dependency files or app data. Successful Build turns automatically compile a staged release for human review. Do not activate it yourself.':'');}catch(e){session.status='failed';session.messages.push({role:'system',text:e.message,at:now()});finish();return;}
  if(session.customAgent)context+='\n\nCustom agent: '+session.customAgent.name+'\n'+session.customAgent.instructions;
  context+='\n\nRespond directly to conversational messages without exploring files or running tools. Use only the tools needed for the user’s request. Follow explicitly linked sources and report access failures clearly.';
  const model=validModel(session.model)?session.model:null;
@@ -503,9 +517,11 @@ function nextRun(schedule,from=new Date()){
  else return null;
  return n.toISOString();
 }
-const triggers=createTriggers({db,findProject,safeFile,workspace,connections,changed,broadcast,run:runSession,agents:()=>agents,skillsFor:root=>availableSkills(root,false)});
+let backgroundAccess=()=>false;
+const triggers=createTriggers({db,findProject,safeFile,workspace,connections,changed,broadcast,run:runSession,agents:()=>agents,skillsFor:root=>availableSkills(root,false),canRun:()=>backgroundAccess()});
 let scheduleTimer;
 function runSchedules(){
+ if(!backgroundAccess())return;
  for(const s of db.schedules){
   if(!s.enabled||!s.nextRun||Date.parse(s.nextRun)>Date.now()||findProject(s.projectId).archivedAt)continue;
   try{triggers.schedule(s);s.lastRun=now();}catch(e){s.error=e.message;}
@@ -543,12 +559,40 @@ function authorized(req){
  const supplied=String(req.headers.authorization||'').replace(/^Bearer /,'')||'';
  return !!remoteToken&&supplied.length===remoteToken.length&&Buffer.byteLength(supplied)===Buffer.byteLength(remoteToken)&&timingSafeEqual(Buffer.from(supplied),Buffer.from(remoteToken))&&(!originHost||originHost===host);
 }
-export function startServer(port=Number(process.env.WORKBENCH_PORT||4317)){
+export function startServer(port=Number(process.env.WORKBENCH_PORT||4317),{workAuth=createWorkAuth()}={}){
+ backgroundAccess=()=>workAuth.active();
+ function stopLockedWork(){
+  if(workAuth.active())return;
+  for(const run of runs.values())try{run.kill();}catch{}
+  for(const terminal of terminals.values())try{terminal.proc.kill();}catch{}
+ }
+ const workCookie=req=>String(req.headers.cookie||'').split(';').map(v=>v.trim()).find(v=>v.startsWith('wb_work='));
+ function closeWorkSockets(req){
+  const cookie=workCookie(req);if(!cookie)return;
+  for(const ws of clients)if(ws.workCookie===cookie)ws.close(1008,'Account access revoked');
+ }
+ async function verifiedRequest(req){
+  const device=String(req.headers.cookie||'').split(';').map(v=>v.trim()).find(v=>v.startsWith('wb_device='))?.slice(10);
+  if(device&&!mobilePairing.identity(device)){closeWorkSockets(req);return false;}
+  const ok=await workAuth.verify(req);
+  if(!ok){closeWorkSockets(req);stopLockedWork();}
+  return ok;
+ }
  pruneStandaloneChats();
  const previews=createProjectPreviews({findProject,safeFile});
  const chatCleanup=setInterval(pruneStandaloneChats,60*60*1000);chatCleanup.unref();
  const server=http.createServer(async(req,res)=>{
   const requestUrl=new URL(req.url,'http://localhost');
+  if(requestUrl.pathname==='/api/work-auth/session'&&req.method==='POST'){
+   try{
+    if(!workAuth.sameOrigin(req)||!String(req.headers['content-type']||'').startsWith('application/json'))return json(res,403,{error:'Access denied'});
+    const input=await body(req,10000);await workAuth.establish(req,res,input.token);return json(res,200,{ok:true});
+   }catch{return json(res,403,{error:'Account verification failed'});}
+  }
+  if(requestUrl.pathname==='/api/work-auth/logout'&&req.method==='POST'){
+   if(!workAuth.sameOrigin(req))return json(res,403,{error:'Access denied'});
+   workAuth.close(req,res);closeWorkSockets(req);stopLockedWork();return json(res,200,{ok:true});
+  }
   if(requestUrl.pathname.startsWith('/api/artifact-assets/')&&artifactPreviews.serve(req,res,requestUrl))return;
   if(requestUrl.pathname==='/api/agent-subagents'){
    const token=String(req.headers.authorization||'').replace(/^Bearer /,'');
@@ -586,7 +630,7 @@ export function startServer(port=Number(process.env.WORKBENCH_PORT||4317)){
    }catch{return json(res,400,{error:'Invalid login'});}
   }
   if(requestUrl.pathname==='/api/mobile/pair/start'&&req.method==='POST'){
-   if(!directLoopback(req,true))return json(res,403,{error:'Pair phones from the desktop app.'});
+   if(!directLoopback(req,true)||!await workAuth.verify(req))return json(res,403,{error:'Pair phones from the signed-in desktop app.'});
    return json(res,200,mobilePairing.start());
   }
   if(requestUrl.pathname==='/api/mobile/pair/claim'&&req.method==='POST'){
@@ -599,15 +643,17 @@ export function startServer(port=Number(process.env.WORKBENCH_PORT||4317)){
    }catch(error){return json(res,400,{error:error.message});}
   }
   if(requestUrl.pathname.startsWith('/api/hooks/')&&req.method==='POST'){
+   if(!workAuth.active())return json(res,403,{error:'An approved online account is required.'});
    try{const token=String(req.headers.authorization||'').replace(/^Bearer /,'')||String(req.headers['x-workbench-webhook-token']||'');const payload=await body(req,64000);const result=triggers.webhook(requestUrl.pathname.split('/').at(-1),token,payload,req.headers['idempotency-key']);return json(res,202,{jobId:result.job?.id,duplicate:result.duplicate});}
    catch(e){return json(res,/token|disabled|not found/i.test(e.message)?403:400,{error:e.message});}
   }
-  if(!authorized(req)&&requestUrl.pathname.startsWith('/api/')&&!requestUrl.pathname.startsWith('/api/oauth/callback/'))return json(res,403,{error:'Access denied'});
-  if(!authorized(req)&&!fs.existsSync(path.join(root,'dist','index.html')))return json(res,403,{error:'Access denied'});
+  if(requestUrl.pathname.startsWith('/api/')&&!requestUrl.pathname.startsWith('/api/oauth/callback/')&&!await verifiedRequest(req))return json(res,403,{error:'An approved online account is required.'});
+  if(!requestUrl.pathname.startsWith('/api/')&&!fs.existsSync(path.join(root,'dist','index.html')))return json(res,403,{error:'Access denied'});
   const url=new URL(req.url,'http://localhost');const route=url.pathname;
   if(route.startsWith('/api/oauth/callback/')&&req.method==='GET'){
-   try{await connections.callback(route.split('/').at(-1),url);broadcast('connections',connections.list());res.writeHead(200,{'Content-Type':'text/html'});res.end('<h2>Connection completed</h2><p><a href="/">Return to Workbench</a></p>');}
-   catch{res.writeHead(400,{'Content-Type':'text/plain'});res.end('Authorization failed or expired. Return to Workbench and try again.');}return;
+   const headers={'Cache-Control':'no-store','Referrer-Policy':'no-referrer'};
+   try{await connections.callback(route.split('/').at(-1),url);res.writeHead(200,{...headers,'Content-Type':'text/html'});res.end('<h2>Connection completed</h2><p><a href="/">Return to Workbench</a></p>');}
+   catch{res.writeHead(400,{...headers,'Content-Type':'text/html'});res.end('<h2>Sign-in did not complete</h2><p><a href="/">Return to Workbench</a> for details.</p>');}return;
   }
   if(!route.startsWith('/api/')){
    if(route==='/standalone'){res.writeHead(308,{Location:'/standalone/'});return res.end();}
@@ -833,6 +879,14 @@ export function startServer(port=Number(process.env.WORKBENCH_PORT||4317)){
     throw Error('Unknown project preview action');
    }
    if(route==='/api/state'&&req.method==='GET')return json(res,200,{...clientState(),agents,connections:connections.list(),version:JSON.parse(fs.readFileSync(path.join(root,'package.json'),'utf8')).version});
+   if(route==='/api/settings/reference-files'&&req.method==='GET')return json(res,200,{limitMB:referenceFileLimit(db.settings),maxMB:maxReferenceFileMB});
+   if(route==='/api/settings/reference-files'&&req.method==='POST'){
+    if(!validReferenceFileMB(b.limitMB))throw Error('Choose a whole number from 1 to '+maxReferenceFileMB+' MB.');
+    const previous=db.settings;
+    db.settings={...previous,referenceFileMB:b.limitMB};
+    try{changed();}catch(error){db.settings=previous;throw error;}
+    return json(res,200,{limitMB:b.limitMB,maxMB:maxReferenceFileMB});
+   }
    if(route==='/api/custom-tabs'&&req.method==='POST'){
     activeProject(b.projectId);
     const input=await generateCustomTab(b,piProviders,data);
@@ -906,11 +960,16 @@ export function startServer(port=Number(process.env.WORKBENCH_PORT||4317)){
    if(route==='/api/connections'&&req.method==='GET')return json(res,200,connections.list());
    if(route==='/api/connections/configure'&&req.method==='POST'){connections.configure(b.id,b);return json(res,200,{ok:true});}
    if(route==='/api/connections/token'&&req.method==='POST')return json(res,200,await connections.connectToken(b.id,b.token));
-   if(route==='/api/connections/connect'&&req.method==='POST')return json(res,200,{url:await connections.begin(b.id)});
-   if(route==='/api/connections/disconnect'&&req.method==='POST'){connections.disconnect(b.id);broadcast('connections',connections.list());return json(res,200,{ok:true});}
+   if(route==='/api/connections/connect'&&req.method==='POST'){
+    const local=directLoopback(req)&&!req.headers.forwarded&&!req.headers['x-forwarded-for'];
+    if(!local&&!String(process.env.WORKBENCH_OAUTH_BASE||'').startsWith('https://'))throw Error('Open Connections on the desktop host to sign in.');
+    return json(res,200,await connections.begin(b.id,{hostPort:server.address()?.port,includeAttempt:true}));
+   }
+   if(route==='/api/connections/cancel'&&req.method==='POST'){connections.cancel(b.id,b.attemptId);return json(res,200,{ok:true});}
+   if(route==='/api/connections/disconnect'&&req.method==='POST'){await connections.disconnect(b.id);return json(res,200,{ok:true});}
    if(route==='/api/connections/read'&&req.method==='POST')return json(res,200,await connections.read(b.id));
    if(route==='/api/connections/browse'&&req.method==='POST')return json(res,200,await connections.browse(b.id,b.query,b.cursor));
-   if(route==='/api/connections/item'&&req.method==='POST')return json(res,200,await connections.read(b.id,b.itemId));
+   if(route==='/api/connections/item'&&req.method==='POST')return json(res,200,await connections.read(b.id,b.itemId,b.cursor));
    if(route==='/api/email/recent'&&req.method==='GET')return json(res,200,await connections.gmailRecent(url.searchParams.get('q')||''));
    if(route==='/api/email/thread'&&req.method==='GET')return json(res,200,await connections.gmailThread(url.searchParams.get('id')));
    if(route==='/api/triggers'&&req.method==='POST'){if(findProject(b.projectId).kind==='self')throw Error('Interface editing requires an interactive session.');return json(res,201,triggers.create(b));}
@@ -920,8 +979,15 @@ export function startServer(port=Number(process.env.WORKBENCH_PORT||4317)){
    if(route==='/api/pair/edit'&&req.method==='POST')return json(res,200,pair.record(b));
    if(route==='/api/pair/discard'&&req.method==='POST'){pair.discard(b);return json(res,200,{ok:true});}
    if(route.startsWith('/api/pdf/')&&req.method==='GET'){
-    const f=pdfPath(safeFile,url.searchParams.get('project'),url.searchParams.get('path')),page=url.searchParams.get('page')||1;
-    if(route==='/api/pdf/text')return json(res,200,pdfPageText(f,page));
+    const projectId=url.searchParams.get('project'),relative=url.searchParams.get('path'),page=url.searchParams.get('page')||1;
+    const forReference=route==='/api/pdf/text'&&url.searchParams.get('reference')==='1';
+    if(forReference)projectReferenceFile(findProject(projectId).path,relative,referenceFileLimit(db.settings));
+    const f=pdfPath(safeFile,projectId,relative);
+    if(route==='/api/pdf/text'){
+     const result=pdfPageText(f,page);
+     if(forReference)result.text=result.text.slice(0,80000);
+     return json(res,200,result);
+    }
     if(route==='/api/pdf/page'){const bytes=pdfPageImage(f,page);res.writeHead(200,{'Content-Type':'image/png','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'});return res.end(bytes);}
     if(route==='/api/pdf/raw'){res.writeHead(200,{'Content-Type':'application/pdf','Content-Length':fs.statSync(f).size,'Content-Disposition':'inline','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'});return fs.createReadStream(f).pipe(res);}
    }
@@ -934,7 +1000,7 @@ export function startServer(port=Number(process.env.WORKBENCH_PORT||4317)){
    }
    if(route==='/api/references'&&req.method==='POST')return json(res,201,workspace.reference(b));
    if(route==='/api/references'&&req.method==='GET'){const pid=url.searchParams.get('project');findProject(pid);const rid=url.searchParams.get('id');if(rid){const ref=db.references.find(r=>r.projectId===pid&&r.id===rid);if(!ref)throw Error('Reference not found');return json(res,200,ref);}return json(res,200,db.references.filter(r=>r.projectId===pid).map(({text,...reference})=>reference));}
-   if(route==='/api/inbox/action'&&req.method==='POST'){if(b.action==='read-updates')return json(res,200,workspace.readUpdates(b.ids));if(b.action==='see-reviews')return json(res,200,workspace.markReviewsSeen(b.ids));const item=db.inbox.find(i=>i.id===b.id);if(item?.kind==='self-update'){if(b.action==='reject'&&db.selfEdit.candidate?.cardId===item.id)return json(res,200,selfEdit.reject(db.selfEdit.candidate.id));throw Error('Use Self edit to review and activate the interface.');}return json(res,200,workspace.decide(b.id,b.action,b.note));}
+   if(route==='/api/inbox/action'&&req.method==='POST'){if(b.action==='clear-all')return json(res,200,workspace.clearInbox(b.projectId));if(b.action==='read-updates')return json(res,200,workspace.readUpdates(b.ids));if(b.action==='see-reviews')return json(res,200,workspace.markReviewsSeen(b.ids));const item=db.inbox.find(i=>i.id===b.id);if(item?.kind==='self-update'){if(b.action==='reject'&&db.selfEdit.candidate?.cardId===item.id)return json(res,200,selfEdit.reject(db.selfEdit.candidate.id));throw Error('Use Self edit to review and activate the interface.');}return json(res,200,workspace.decide(b.id,b.action,b.note));}
    if(route==='/api/inbox/scan'&&req.method==='POST')return json(res,200,workspace.scanReviews(b.projectId));
    if(route==='/api/artifacts'&&req.method==='GET')return json(res,200,workspace.artifacts(url.searchParams.get('project')));
    if(['/api/artifacts/open','/api/files/reveal'].includes(route)&&req.method==='POST'){
@@ -1170,12 +1236,15 @@ export function startServer(port=Number(process.env.WORKBENCH_PORT||4317)){
   }catch(e){return json(res,e.status||400,{error:e.message});}
  });
  const wss=new WebSocketServer({noServer:true});
- server.on('upgrade',(req,socket,head)=>{if(!authorized(req)||new URL(req.url,'http://localhost').pathname!=='/ws'){socket.destroy();return;}wss.handleUpgrade(req,socket,head,ws=>wss.emit('connection',ws,req));});
+ server.on('upgrade',async(req,socket,head)=>{if(new URL(req.url,'http://localhost').pathname!=='/ws'||!await verifiedRequest(req)){socket.destroy();return;}wss.handleUpgrade(req,socket,head,ws=>wss.emit('connection',ws,req));});
  wss.on('connection',(ws,req)=>{
+  ws.workCookie=workCookie(req);
   const deviceCookie=String(req.headers.cookie||'').split(';').map(x=>x.trim()).find(x=>x.startsWith('wb_device='))?.slice(10);
   ws.mobileDeviceId=mobilePairing.identity(deviceCookie);
   clients.add(ws);
-  ws.on('message',raw=>{
+  const recheck=setInterval(()=>void verifiedRequest(req).then(ok=>{if(!ok)ws.close(1008,'Account access revoked');}),15000);recheck.unref();
+  ws.on('message',async raw=>{
+   if(!await verifiedRequest(req)){ws.close(1008,'Account access revoked');return;}
    try{
     const m=JSON.parse(raw.toString());
     if(m.type==='terminal.open'){
@@ -1194,10 +1263,13 @@ export function startServer(port=Number(process.env.WORKBENCH_PORT||4317)){
     if(m.type==='terminal.close'){terminals.get(m.id)?.proc.kill();terminals.delete(m.id);}
    }catch(e){ws.send(JSON.stringify({type:'error',payload:{error:e.message}}));}
   });
-  ws.on('close',()=>clients.delete(ws));
+  ws.on('close',()=>{clearInterval(recheck);clients.delete(ws);});
  });
- server.listen(port,listenHost,()=>{agentBrowserOrigin='http://127.0.0.1:'+server.address().port;console.log('Workbench runtime listening on '+listenHost+':'+server.address().port);triggers.start();scheduleTimer=setInterval(runSchedules,15000);scheduleTimer.unref();});
- server.on('close',()=>{research.close();council.close();previews.close();clearInterval(chatCleanup);triggers.stop();clearInterval(scheduleTimer);for(const j of db.jobs.filter(j=>j.status==='running')){j.cancelled=true;runs.get(j.id)?.kill();}});
+ let authTimer;
+ server.listen(port,listenHost,()=>{agentBrowserOrigin='http://127.0.0.1:'+server.address().port;console.log('Workbench runtime listening on '+listenHost+':'+server.address().port);triggers.start();scheduleTimer=setInterval(runSchedules,15000);scheduleTimer.unref();
+  authTimer=setInterval(()=>void workAuth.recheck().then(stopLockedWork),15000);authTimer.unref();
+ });
+ server.on('close',()=>{connections.close();research.close();council.close();previews.close();clearInterval(chatCleanup);triggers.stop();clearInterval(scheduleTimer);clearInterval(authTimer);for(const j of db.jobs.filter(j=>j.status==='running')){j.cancelled=true;runs.get(j.id)?.kill();}});
  return server;
 }
 if(process.argv[1]&&path.resolve(process.argv[1])===fileURLToPath(import.meta.url)){

@@ -30,7 +30,7 @@ try{
  await page.getByLabel('Company logo').setInputFiles({name:'logo.png',mimeType:'image/png',buffer:logo});
  await page.getByAltText('Company logo preview').waitFor();
  await page.getByRole('button',{name:'Save company details'}).click();
- await page.getByRole('button',{name:'Solo Dev',exact:true}).click();
+ await page.getByRole('button',{name:'Workspace tools',exact:true}).click(); await page.getByRole('button',{name:'Solo Dev',exact:true}).click();
  await page.getByRole('button',{name:'Add client'}).click();
  await page.getByLabel('Client or business name').fill('Client');
  await page.getByLabel('Billing email').fill('client@example.com');
@@ -67,7 +67,7 @@ try{
  await toggle.click();
  await page.getByRole('button',{name:'Solo Dev',exact:true}).waitFor({state:'hidden'});
  await toggle.click();
- await page.getByRole('button',{name:'Solo Dev',exact:true}).click();
+ await page.getByRole('button',{name:'Workspace tools',exact:true}).click(); await page.getByRole('button',{name:'Solo Dev',exact:true}).click();
  await page.getByRole('button',{name:'Invoices',exact:true}).click();
  await page.getByText('INV-00001',{exact:true}).waitFor();
  assert.deepEqual(errors,[]);
