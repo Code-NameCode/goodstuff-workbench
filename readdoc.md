@@ -10,7 +10,7 @@ The design favors local ownership, project-scoped context, explicit user review,
 
 ### Account access and Library previews
 
-Goodstuff Work requires an online Supabase account check. New users need administrator approval. The private access tables use RLS, and administrator actions are checked and audited in database functions. The first administrator registers and confirms the email configured in the private bootstrap record. Workspace files and conversations remain local and are shared within the host installation. Local operating-system access can bypass application restrictions.
+Goodstuff Work requires an online Supabase account check. New users receive access after email confirmation. The private access tables use RLS, and administrator actions are checked and audited in database functions. The first administrator registers and confirms the email configured in the private bootstrap record. Workspace files and conversations remain local and are shared within the host installation. Local operating-system access can bypass application restrictions.
 
 Desktop and standalone clients support registration, password recovery and session restoration. The host checks account status on protected operations and rechecks active sessions. Redirect and SMTP setup is described in `docs/work-auth.md`.
 

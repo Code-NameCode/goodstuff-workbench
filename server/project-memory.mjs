@@ -5,18 +5,24 @@ const limit=80;
 const sensitive=/(?:api[ _-]?key|password|secret|token|bearer|-----BEGIN|https?:\/\/|\b[A-Za-z0-9_-]{32,}\b)/i;
 const normalize=text=>text.toLowerCase().replace(/[^\p{L}\p{N} ]/gu,'').replace(/\s+/g,' ').trim();
 
-// Learn only explicit user preferences and corrections. Never retain tool output or
-// assistant guesses as facts about the user.
+// Only an explicit request to remember can create durable memory from a chat.
+function requestsMemory(line){
+ return /^(?:please\s+)?(?:remember\s+(?:that|to)\b|(?:save|store)\s+(?:this|that)\s+(?:as|in)\s+(?:project\s+)?memory\b)/i.test(line);
+}
 export function extractProjectLessons(text){
  if(typeof text!=='string')return [];
  return text.split(/(?<=[.!?])\s+|\n+/).map(line=>line.trim().replace(/^[-*]\s+/,''))
-  .filter(line=>line.length>=12&&line.length<=350&&!sensitive.test(line)&&
-   /\b(?:i (?:prefer|always|usually|normally|want you to|work with)|please (?:always|never|remember)|for this project|from now on|you (?:should|must|need to)|remember (?:that|to)|the (?:correct|preferred) (?:way|approach)|actually[, ]|that (?:was|is) (?:wrong|incorrect))\b/i.test(line))
+  .filter(line=>line.length>=12&&line.length<=350&&!sensitive.test(line)&&requestsMemory(line))
   .slice(0,5);
 }
 
 export function createProjectMemory({db,findProject,changed}){
- const get=id=>{findProject(id);return db.projectMemory?.[id]||{enabled:true,entries:[]};};
+ const get=id=>{
+  findProject(id);
+  const current=db.projectMemory?.[id]||{enabled:true,entries:[]};
+  return {...current,entries:current.entries.map(entry=>entry.source==='learned'&&!requestsMemory(entry.text.trim())
+   ?{...entry,inactive:true}:entry)};
+ };
  function save(id,value){
   const previous=db.projectMemory;
   db.projectMemory={...previous,[id]:value};
@@ -55,12 +61,16 @@ export function createProjectMemory({db,findProject,changed}){
  }
  function prompt(id){
   const {enabled,entries}=get(id);
-  if(!enabled||!entries.length)return '';
-  return '\n\nProject memory (user preferences and corrections for this project only). Use as guidance; verify code and follow the current request. Check changes for small mistakes relevant to these notes.\n'+entries.map(entry=>'- '+entry.text).join('\n');
+  const active=enabled?entries.filter(entry=>!entry.inactive):[];
+  if(!active.length)return '';
+  return '\n\nProject memory (user preferences for this project only). '+active.map(entry=>'\n- '+entry.text).join('');
+ }
+ function snapshot(id){
+  return '\n\nCurrent project memory policy. This replaces all project memory supplied on earlier turns. Earlier task instructions apply only to their original tasks. '+(prompt(id)||'There are no active saved preferences.');
  }
  function removeProject(id){if(db.projectMemory)delete db.projectMemory[id];}
  function recall(id,sessionId,prompt){
   return get(id).enabled?projectSessionRecall(db.sessions||[],{projectId:id,sessionId,prompt}):'';
  }
- return {get,learn,update,prompt,recall,removeProject};
+ return {get,learn,update,prompt,snapshot,recall,removeProject};
 }

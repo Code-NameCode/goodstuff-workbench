@@ -6,10 +6,12 @@ const {app,ipcMain,WebContentsView,BrowserWindow,shell,safeStorage,Menu,dialog,T
 const path=require('node:path');
 const existingUserData=app.getPath('userData');
 app.setName('Goodstuff-Work');
+if(process.platform==='win32')app.setAppUserModelId('local.workbench.agent');
 app.setPath('userData',existingUserData);
 const {createPiperService}=require('./piper-service.cjs');
 const {startDiagnostics}=require('./diagnostics.cjs');
 const {createDesktopPreferences,loginFlag}=require('./preferences.cjs');
+const {createUpdates}=require('./updates.cjs');
 let win,server,desktopOrigin,tray,quitting=false,mobileUrl='',mobileError='';
 let manualLaunchRequested=false,notificationTarget=null;
 const tailscalePath=process.platform==='win32'?'C:\\Program Files\\Tailscale\\tailscale.exe':'tailscale';
@@ -116,8 +118,15 @@ function speakText(text){
 }
 async function create(){
  const diagnostics=startDiagnostics(app);
- if(process.platform==='win32')app.setAppUserModelId('local.workbench.agent');
  const preferences=createDesktopPreferences(app,diagnostics.log);
+ const updates=process.platform==='win32'&&app.isPackaged?createUpdates({
+  config:require('./update-feed.json'),version:app.getVersion(),directory:path.join(app.getPath('userData'),'updates'),
+  onChange:state=>{if(state.status==='downloaded'&&Notification.isSupported()&&preferences.get().notifications){
+   const notice=new Notification({title:'Goodstuff-Work update ready',body:'Open Settings → Desktop to install the update.'});
+   notice.once('click',()=>{win?.show();win?.focus();});notice.show();
+  }}
+ }):null;
+ if(updates){updates.setEnabled(preferences.get().automaticUpdates);app.on('before-quit',()=>updates.stop());}
  const notices=new Set();
  globalThis.workbenchCompletion=({kind,id,projectId,title})=>{
   if(process.platform!=='win32'||quitting||!preferences.allowsNotification(kind)||!Notification.isSupported())return;
@@ -215,7 +224,17 @@ async function create(){
  if(app.isPackaged){process.env.WORKBENCH_API_URL=desktopOrigin;}
  win=new electron.BrowserWindow({show:manualLaunchRequested||!preferences.startsInTray(process.argv),width:1500,height:950,minWidth:680,minHeight:480,backgroundColor:'#080808',icon:path.join(__dirname,'..','dist','icon-512.png'),...(process.platform==='win32'?{titleBarStyle:'hidden',titleBarOverlay:{color:'#080808',symbolColor:'#f0f0f0',height:32}}:{}),webPreferences:{preload:path.join(__dirname,'preload.cjs'),contextIsolation:true,nodeIntegration:false,sandbox:true}});
  ipcMain.handle('desktop:settings',event=>{if(!trusted(event))throw Error('Access denied');return preferences.get();});
- ipcMain.handle('desktop:set-setting',(event,key,value)=>{if(!trusted(event))throw Error('Access denied');return preferences.set(key,value);});
+ ipcMain.handle('desktop:set-setting',(event,key,value)=>{if(!trusted(event))throw Error('Access denied');const result=preferences.set(key,value);if(key==='automaticUpdates')updates?.setEnabled(value);return result;});
+ ipcMain.handle('updates:status',event=>{if(!trusted(event))throw Error('Access denied');return updates?.get()||{configured:false,status:'unavailable',message:'Updates require the installed Windows app.'};});
+ ipcMain.handle('updates:check',async event=>{if(!trusted(event))throw Error('Access denied');return updates?updates.check():{configured:false,status:'unavailable',message:'Updates require the installed Windows app.'};});
+ ipcMain.handle('updates:install',async event=>{
+  if(!trusted(event)||!updates)throw Error('Access denied');
+  const answer=await dialog.showMessageBox(win,{type:'question',buttons:['Cancel','Restart and install'],defaultId:0,cancelId:0,message:'Restart Goodstuff-Work to install the update?',detail:'Finish active tasks and save your work first. The app will close and the Windows installer will open.'});
+  if(answer.response!==1)return false;
+  const file=await updates.installFile();
+  app.once('quit',()=>{const child=spawn(file,['--updated','--force-run'],{detached:true,stdio:'ignore',windowsHide:false});child.on('error',error=>diagnostics.log('updates.install',{message:error.message}));child.unref();});
+  quitting=true;app.quit();return true;
+ });
  ipcMain.handle('completion:target',event=>{
   if(!trusted(event))throw Error('Access denied');
   const target=notificationTarget;notificationTarget=null;return target;

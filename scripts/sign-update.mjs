@@ -1,0 +1,12 @@
+import {createPrivateKey,sign} from 'node:crypto';
+import {readFile,writeFile} from 'node:fs/promises';
+import security from '../desktop/update-security.cjs';
+const [installer,version,url,output]=process.argv.slice(2);
+if(!installer||!version||!url||!output||!process.env.GOODSTUFF_UPDATE_SIGNING_KEY_FILE)throw Error('Usage requires installer, version, HTTPS installer URL, output and GOODSTUFF_UPDATE_SIGNING_KEY_FILE.');
+security.versionParts(version);security.feedUrl(url);
+const key=createPrivateKey(await readFile(process.env.GOODSTUFF_UPDATE_SIGNING_KEY_FILE));
+if(key.asymmetricKeyType!=='ed25519')throw Error('Expected an Ed25519 private key.');
+const {size,sha256}=await security.fileHash(installer);
+const payload=Buffer.from(JSON.stringify({version,url,sha256,size}));
+const envelope={payload:payload.toString('base64'),signature:sign(null,payload,key).toString('base64')};
+await writeFile(output,JSON.stringify(envelope,null,2)+'\n',{flag:'wx'});

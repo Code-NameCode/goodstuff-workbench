@@ -1,0 +1,15 @@
+import {createPrivateKey,createPublicKey,sign} from 'node:crypto';
+import {readFile,writeFile} from 'node:fs/promises';
+import security from '../desktop/update-security.cjs';
+const [apk,version,codeText,url,output]=process.argv.slice(2);
+if(!apk||!version||!codeText||!url||!output||!process.env.GOODSTUFF_UPDATE_SIGNING_KEY_FILE)throw Error('Pass APK, version, version code, HTTPS APK URL and output path.');
+security.versionParts(version);
+const versionCode=Number(codeText),address=security.feedUrl(url);
+if(!Number.isSafeInteger(versionCode)||versionCode<1||!address.pathname.startsWith('/install/')||!address.pathname.toLowerCase().endsWith('.apk')||address.origin!=='https://work.goodstuffdesigns.co.za')throw Error('Invalid Android release details.');
+const key=createPrivateKey(await readFile(process.env.GOODSTUFF_UPDATE_SIGNING_KEY_FILE));
+const config=JSON.parse(await readFile(new URL('../desktop/update-feed.json',import.meta.url),'utf8'));
+if(key.asymmetricKeyType!=='ed25519'||createPublicKey(key).export({format:'pem',type:'spki'}).toString()!==config.publicKey)throw Error('Update key does not match the application.');
+const {size,sha256}=await security.fileHash(apk);
+if(size>512*1024*1024||size<1)throw Error('Invalid APK size.');
+const payload=Buffer.from(JSON.stringify({platform:'android',packageName:'za.co.goodstuff.work',version,versionCode,url,sha256,size}));
+await writeFile(output,JSON.stringify({payload:payload.toString('base64'),signature:sign(null,payload,key).toString('base64')},null,2)+'\n',{flag:'wx'});

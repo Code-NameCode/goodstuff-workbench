@@ -18,10 +18,10 @@ export default function ProjectMemory({projectId,memory,api,onChange}){
   <header><h2><Brain size={16} aria-hidden="true"/>Project memory</h2>
    <label className="repo-checkbox"><input type="checkbox" checked={current.enabled} disabled={busy} onChange={event=>update('toggle',{enabled:event.target.checked})}/> Learn and use memory</label>
   </header>
-  <p className="sub">Agents can recall earlier sessions in this project and use its saved preferences. Clear saved preferences here, or delete a session to remove it from future recall.</p>
+  <p className="sub">Preferences are saved when you explicitly ask the agent to remember them or add them here. Earlier sessions can be recalled when you ask about past work.</p>
   {error&&<p role="alert" className="overview-feedback">{error}</p>}
   {current.entries.length?<ul className="overview-list">{current.entries.map(entry=><li key={entry.id}>
-   <span>{entry.text}<small>{entry.source==='learned'?'Learned from a session':'Added manually'}</small></span>
+   <span>{entry.text}<small>{entry.inactive?'Inactive · Edit to restore':entry.source==='learned'?'Saved from a session':'Added manually'}</small></span>
    <div className="overview-controls">
     <button type="button" className="text-btn" aria-label="Edit memory" disabled={busy} onClick={()=>{setEditing(entry.id);setDraft(entry.text);}}><Pencil size={14}/></button>
     <button type="button" className="text-btn" aria-label="Remove memory" disabled={busy} onClick={()=>update('remove',{entryId:entry.id})}><Trash2 size={14}/></button>

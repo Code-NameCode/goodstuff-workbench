@@ -75,7 +75,7 @@ export default function WorkAuthGate({children,host=false}){
  async function submit(e){
   e.preventDefault();B(true);N('');
   try{
-   if(mode==='register'){const signed=await auth.register(email.trim(),password);if(signed)await verify();else N('Check your email to confirm your account. An administrator must approve it.');}
+   if(mode==='register'){const signed=await auth.register(email.trim(),password);if(signed)await verify();else N('Check your email to confirm your account and access Goodstuff Work.');}
    else if(mode==='reset'){await auth.resetEmail(email.trim());N('If the account exists, a password reset link has been sent.');}
    else if(mode==='password'){await auth.changePassword(password);recovery.current=false;M('login');N('Password updated.');await verify();}
    else{await auth.login(email.trim(),password);await verify();}

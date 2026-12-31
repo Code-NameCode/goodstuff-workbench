@@ -1,3 +1,56 @@
+# Active follow-up — Prevent task corrections becoming project conventions
+
+## Summary
+
+Save lasting preferences only when the user explicitly requests memory or adds them manually, as the user selected. Repair existing automatic memories and ensure resumed agent sessions receive the corrected memory policy. Approved and implemented.
+
+## Context
+
+- The installed app contains the previous recall fix. Its broad memory extractor is also present.
+- `server/index.mjs` calls `projectMemory.learn` before ordinary Build turns and adds `projectMemory.prompt` to their context. `server/council.mjs` also consumes project memory.
+- `server/project-memory.mjs` treats sentences beginning with “actually” and other task language as permanent preferences. The Great project contains one learned entry, “actually change it to opencode darkmode”. The latest quoted session's saved provider input contains this exact entry under Project memory.
+- `server/pi-engine.mjs` resumes full provider transcripts. CLI adapters also resume remote conversations. Removing a stored preference alone leaves old injected context in resumed conversations.
+- Earlier generated website files contain the same design language. Those files remain project artifacts that an agent can read when relevant to a request.
+
+## System impact
+
+The host owns durable memory and decides which entries can enter prompts. Manual entries and explicit requests to remember become the authoritative memory set. Legacy automatically learned entries lacking explicit memory intent become inactive, visible records that can be restored manually. A persisted memory revision and per-session applied revision ensure resumed sessions receive a current authoritative memory snapshot after changes. This avoids duplicated memory policy across providers and Council. Existing transcripts and project files retain their original contents.
+
+## Approach
+
+Changing only the extraction rule would leave both legacy entries and resumed context active. Implement the policy in the shared memory module, with one host-generated revision notice for resumed sessions. Explain that superseded memory snapshots have expired and that old task-specific choices apply only within their original task unless the current user requests them. Use the same notice for Pi and CLI adapters. Do not reset conversations or replay entire transcripts as a side effect of this repair.
+
+## Changes
+
+- `server/project-memory.mjs` — require explicit lasting-memory intent, handle quoted or negated memory requests conservatively, and use the same eligibility rule for legacy learned entries. Preserve manual entries. Persist inactive legacy records and a memory revision through the existing save path, with rollback on failure. Apply the active-entry filter to all prompt consumers.
+- `server/index.mjs` — attach the latest memory snapshot and supersession notice when the session revision is stale. Mark the revision applied only after successful completion. Interrupted or failed runs retry the notice. Existing records without a revision receive it once. Ordinary memory edits, removal, clearing and disabling must invalidate stale context too.
+- `server/pi-engine.mjs` and shared host context — ensure resumed Pi and CLI turns receive the shared policy, including empty or disabled memory snapshots. Scope previous preferences to their originating task. Preserve provider continuation and tool state.
+- `src/ProjectMemory.jsx` — describe explicit memory saving and display inactive legacy entries with their status and an explicit restore action through the existing edit operation. Keep clear/delete controls consistent with stored records.
+- `tests/project-memory.test.mjs` and provider context fixtures — test one-off corrections, explicit remembering, manual edits, legacy migration, disabled memory, save failure and resumed-session revision delivery. Add a focused Pi fixture if existing coverage cannot inspect resumed input.
+- `package.json`, `package-lock.json` and a new Windows release directory — build version 0.5.9 after verification, using the existing signing workflow. Verify the packaged memory and context code before delivering the installer.
+
+## Verification
+
+- Reproduce with a copy of the affected profile. Confirm its automatic darkmode entry is inactive and absent from a fresh ordinary prompt. Verify unrelated manual or explicitly requested preferences remain active.
+- Continue an existing contaminated Pi conversation, restart the host and switch a supported provider. Inspect outbound context for the updated snapshot and supersession notice. Verify failure and retry preserve consistent revision state.
+- Test “actually change it to opencode darkmode” as a task instruction, then open an unrelated task. It must not become project memory. Test an explicit request to remember a preference and confirm later use.
+- Check Council, Plan and Build consumers, memory off/on, clear and restore, and project isolation. UI and backend must agree on active memory.
+- Run focused memory and provider-stream suites and production builds. Verify the new installer version and archive contents. Use a controlled end-to-end provider run to confirm fresh and resumed tasks follow the requested design without introducing the old convention.
+- Existing site styling remains a separate source when editing those files. Test a fresh artifact and a resumed task separately so file-derived styling can be distinguished from injected memory.
+
+## Implementation results
+
+- Legacy learned entries are filtered when read and shown as inactive in Project memory. Editing restores an entry as a manual preference. The saved profile retains its original records.
+- Each ordinary project turn receives the current memory policy, including an empty snapshot when memory is disabled. This avoids tracking delivery revisions across providers.
+- Focused memory and Codex stream tests passed. Production builds and Windows packaging passed. Packaged server files match the workspace.
+- Windows installer is in `release/0.5.9/`. It uses the existing local signing certificate. Live provider behavior in a resumed conversation remains unverified.
+
+## Design review
+
+The changing subsystem is durable memory admission and delivery. Source of truth remains the host store, now with explicit intent and active status. New state consists of legacy inactivity and memory delivery revisions. Dependents are the memory UI, Council and provider adapters. Centralizing eligibility and snapshot generation avoids parallel policies. The bounded adjacent improvement is reliable removal or disabling of preferences in resumed conversations. The smallest coherent repair covers admission, existing data and delivery together.
+
+---
+
 # Workbench chat, notifications, startup, and connections
 
 ## Summary

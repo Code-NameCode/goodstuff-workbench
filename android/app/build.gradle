@@ -7,14 +7,39 @@ android {
         applicationId 'za.co.goodstuff.work'
         minSdk 26
         targetSdk 35
-        versionCode 18
-        versionName '0.5.6'
+        versionCode 19
+        versionName '0.5.8'
+    }
+    signingConfigs {
+        if (System.getenv('GOODSTUFF_ANDROID_KEYSTORE') && System.getenv('GOODSTUFF_ANDROID_STORE_PASSWORD')) {
+            release {
+                storeFile file(System.getenv('GOODSTUFF_ANDROID_KEYSTORE'))
+                storePassword System.getenv('GOODSTUFF_ANDROID_STORE_PASSWORD')
+                keyAlias 'goodstuff-work'
+                keyPassword System.getenv('GOODSTUFF_ANDROID_STORE_PASSWORD')
+                storeType 'PKCS12'
+            }
+        }
+    }
+    buildTypes {
+        release {
+            if (signingConfigs.findByName('release') != null) signingConfig signingConfigs.release
+            minifyEnabled false
+        }
     }
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17
         targetCompatibility JavaVersion.VERSION_17
     }
     sourceSets { main { assets.srcDirs = [layout.buildDirectory.dir('generated/standaloneAssets')] } }
+}
+
+// Only the standalone Ed25519 verifier is used. It needs no protobuf or Gson.
+dependencies { implementation('com.google.crypto.tink:tink:1.7.0') { transitive = false } }
+
+gradle.taskGraph.whenReady { graph ->
+    if (graph.allTasks.any { it.name in ['assembleRelease','bundleRelease','packageRelease'] } && android.signingConfigs.findByName('release') == null)
+        throw new GradleException('Android release signing credentials are required. Use scripts/build-android-release.ps1.')
 }
 
 def copyStandalone = tasks.register('copyStandalone', Sync) {

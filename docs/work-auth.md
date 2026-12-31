@@ -9,10 +9,10 @@ Chats, projects, files and settings remain on the device or local host.
 The private bootstrap record is prepared for `marketing@titangw.co.za`.
 Register with that address and follow its email confirmation link. Once Supabase
 confirms ownership, the database promotes that account exactly once. Other new
-accounts remain pending until an administrator approves them.
+accounts receive access automatically after email confirmation.
 
 Open Settings → Profile → Manage account on desktop or web, or Account in the
-standalone menu, to manage users and log out. Administrators can approve, suspend
+standalone menu, to manage users and log out. Administrators can suspend
 until a specified time, suspend indefinitely, or unban accounts.
 
 ## Authentication configuration

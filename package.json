@@ -1,7 +1,7 @@
 {
   "name": "workbench-agent-workspace",
-  "version": "0.5.6",
-  "description": "Goodstuff Work coding workspace",
+  "version": "0.5.9",
+  "description": "Goodstuff-Work AI workspace",
   "main": "desktop/main.cjs",
   "scripts": {
     "dev": "concurrently -k \"node server/index.mjs\" \"vite --host 127.0.0.1\"",
@@ -10,6 +10,7 @@
     "build:logged": "node scripts/run-logged.mjs",
     "build:standalone": "vite build --config vite.standalone.config.js",
     "build:windows": "npm run build && electron-builder --win nsis --config.npmRebuild=false --config.electronDist=node_modules/electron/dist",
+    "build:windows:local-sign": "npm run build && electron-builder --win nsis --config electron-builder.local-sign.cjs --config.npmRebuild=false --config.electronDist=node_modules/electron/dist",
     "build:ubuntu": "npm run build && electron-builder --linux deb",
     "build:android": "npm run build:standalone && cd android && gradlew.bat assembleDebug",
     "desktop": "electron .",
@@ -20,7 +21,7 @@
     "test:self-edit": "npm run build && node tests/self-edit-ui.mjs"
   },
   "keywords": [],
-  "author": "",
+  "author": "Goodstuff Designs",
   "license": "ISC",
   "type": "module",
   "dependencies": {
@@ -90,9 +91,15 @@
       "signAndEditExecutable": true,
       "executableName": "Goodstuff-Work"
     },
-    "nsis": {"shortcutName":"Goodstuff-Work"},
+    "nsis": {
+      "shortcutName": "Goodstuff-Work",
+      "include": "scripts/installer-identity.nsh"
+    },
     "linux": {
-      "target": ["AppImage", "deb"],
+      "target": [
+        "AppImage",
+        "deb"
+      ],
       "category": "Development",
       "maintainer": "Goodstuff <marketing@titangw.co.za>"
     }

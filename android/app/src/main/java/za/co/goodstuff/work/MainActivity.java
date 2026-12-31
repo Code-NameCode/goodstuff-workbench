@@ -38,6 +38,7 @@ public final class MainActivity extends Activity {
     private static final String HOST = "appassets.androidplatform.net";
     private static final String HOME = "https://" + HOST + "/index.html";
     private WebView web;
+    private AndroidUpdates updates;
     private String desktopHost;
     private PermissionRequest cameraRequest;
     private AlertDialog exitPairDialog;
@@ -66,6 +67,8 @@ public final class MainActivity extends Activity {
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
+        updates = new AndroidUpdates(this);
+        updates.check(false);
         web = new WebView(this);
         web.setBackgroundColor(0xff101412);
         FrameLayout root = new FrameLayout(this);
@@ -213,6 +216,7 @@ public final class MainActivity extends Activity {
     }
     @Override protected void onActivityResult(int requestCode,int resultCode,Intent data) {
         super.onActivityResult(requestCode,resultCode,data);
+        if(requestCode==AndroidUpdates.PERMISSION_REQUEST){if(updates!=null)updates.permissionReturned();return;}
         if(requestCode==BACKUP_SAVE){
             String address=pendingBackupUrl;pendingBackupUrl=null;
             if(resultCode==RESULT_OK&&data!=null&&data.getData()!=null&&address!=null){
@@ -257,6 +261,9 @@ public final class MainActivity extends Activity {
     }
 
     private final class DesktopConnection {
+        @JavascriptInterface public void checkUpdates() {
+            runOnUiThread(() -> { if (updates != null) updates.check(true); });
+        }
         @JavascriptInterface public void saveProfileBackup(String address){
             try{
                 Uri uri=Uri.parse(address);

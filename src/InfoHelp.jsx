@@ -1,7 +1,11 @@
 import React from 'react';
 
 export function InfoPanel({version}){
- return <section className="settings-guide"><h2>Info</h2><p><b>Goodstuff Work</b> · Version {version||'—'}</p><p>Created by Goodstuff Designs.</p><p><a href="https://goodstuffdesigns.co.za/" target="_blank" rel="noopener noreferrer">Goodstuff Designs website</a></p><p><a href="https://github.com/Code-NameCode" target="_blank" rel="noopener noreferrer">Goodstuff Designs on GitHub</a></p></section>;
+ return <section className="settings-guide"><h2>Info</h2><p><b>Goodstuff Work</b> · Version {version||'—'}</p><p>Created by Goodstuff Designs.</p><p><a href="https://goodstuffdesigns.co.za/" target="_blank" rel="noopener noreferrer">Goodstuff Designs website</a></p><p><a href="https://github.com/Code-NameCode" target="_blank" rel="noopener noreferrer">Goodstuff Designs on GitHub</a></p>
+  <h3>Documentation</h3><p>Technical reference for Goodstuff Work.</p>
+  <iframe title="Goodstuff Work technical documentation" src="/documentation/technical-reference.html" sandbox="allow-scripts" style={{width:'100%',height:'min(78vh, 900px)',minHeight:420,border:'1px solid var(--line)',borderRadius:8}}/>
+  {typeof window.GoodstuffDevice?.checkUpdates==='function'&&<p><button className="secondary" onClick={()=>window.GoodstuffDevice.checkUpdates()}>Check Android updates</button></p>}
+ </section>;
 }
 
 export function HelpPanel(){

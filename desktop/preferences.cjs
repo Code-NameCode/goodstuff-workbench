@@ -2,7 +2,7 @@ const fs=require('node:fs');
 const path=require('node:path');
 
 const loginFlag='--workbench-login';
-const defaults={startInTray:false,notifications:true,modelNotifications:true,researchNotifications:true};
+const defaults={startInTray:false,notifications:true,modelNotifications:true,researchNotifications:true,automaticUpdates:true};
 
 function createDesktopPreferences(app,log){
  const file=path.join(app.getPath('userData'),'workbench-desktop-settings.json');

@@ -2,6 +2,7 @@ import React,{useEffect,useState} from 'react';
 
 export default function DesktopSettings(){
  const [settings,setSettings]=useState(null),[busy,setBusy]=useState(false),[error,setError]=useState('');
+ const [update,setUpdate]=useState(null),[updateBusy,setUpdateBusy]=useState(false);
  const desktop=window.workbenchDesktop;
  useEffect(()=>{
   let mounted=true;
@@ -10,6 +11,18 @@ export default function DesktopSettings(){
   refresh();window.addEventListener('focus',refresh);
   return ()=>{mounted=false;window.removeEventListener('focus',refresh);};
  },[desktop,busy]);
+ useEffect(()=>{
+  if(!desktop.updateStatus)return;
+  let mounted=true;
+  const read=()=>desktop.updateStatus().then(value=>{if(mounted)setUpdate(value);}).catch(failure=>{if(mounted)setError(failure.message);});
+  read();const timer=setInterval(read,3000);return()=>{mounted=false;clearInterval(timer);};
+ },[desktop]);
+ async function updateAction(install=false){
+  setUpdateBusy(true);setError('');
+  try{const result=await (install?desktop.installUpdate():desktop.checkUpdates());if(!install)setUpdate(result);}
+  catch(failure){setError(failure.message);}
+  finally{setUpdateBusy(false);}
+ }
  async function save(key,value){
   setBusy(true);setError('');
   try{setSettings(await desktop.setDesktopSetting(key,value));}
@@ -31,6 +44,11 @@ export default function DesktopSettings(){
    {toggle('launchAtLogin','Launch at Windows sign-in',!settings.loginSupported)}
    {toggle('startInTray','Start in tray at sign-in',!settings.loginSupported||!settings.launchAtLogin)}
    {!settings.loginSupported&&<p className="sub">Startup settings are available in the installed Windows app.</p>}
+   <h3>Updates</h3>
+   {toggle('automaticUpdates','Automatically check and download updates',!update?.configured)}
+   {update&&<p className="sub" role="status">{update.message}</p>}
+   <div className="actions"><button className="secondary" disabled={!update?.configured||updateBusy||['checking','downloading'].includes(update?.status)} onClick={()=>void updateAction()}>Check for updates</button>
+    {update?.status==='downloaded'&&<button className="primary" disabled={updateBusy} onClick={()=>void updateAction(true)}>Restart and install {update.availableVersion}</button>}</div>
   </>}
  </section>;
 }
