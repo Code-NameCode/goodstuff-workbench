@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import http from 'node:http';
-import {createDeepResearch,groundedClaims,parseResearchJson} from '../server/deep-research.mjs';
+import {createDeepResearch,groundedClaims,parseResearchJson,questionUrls} from '../server/deep-research.mjs';
 import {createResearchSearch} from '../server/research-search.mjs';
 import {starterTemplate} from '../server/research-templates.mjs';
 import {createPiProviders} from '../server/pi-providers.mjs';
@@ -31,6 +31,29 @@ async function settled(engine,id){
  throw Error('Run did not settle');
 }
 function temporary(t){const dir=fs.mkdtempSync(path.join(os.tmpdir(),'wb-research-'));t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));return dir;}
+test('reads supplied URLs before searching and preserves evidence when search is blocked',async t=>{
+ const data=temporary(t),events=[];
+ assert.deepEqual(questionUrls('Read https://blood-lang.org/ and https://blood-lang.org/.'),['https://blood-lang.org/']);
+ const engine=fixture(data,{
+  read:async url=>{events.push('read');return {finalUrl:url,title:'Blood Lang',text:quote+' Additional background for the experiment.'};},
+  search:{status:()=>({configured:true,selected:'bing'}),search:async()=>{events.push('search');throw Object.assign(Error('Search limited'),{code:'SEARCH_BLOCKED',nonRetryable:true});}}
+ });
+ const run=engine.start({question:'Explain https://blood-lang.org/',mode:'quick',model:'p/model'});
+ const result=await settled(engine,run.id);
+ assert.equal(result.status,'completed',result.error);assert.deepEqual(events,['read','search']);
+ assert.equal(result.sources[0].url,'https://blood-lang.org/');assert.match(result.report,/Search limited/);
+});
+test('blocked search without sources can resume using an explicitly selected provider',async t=>{
+ const data=temporary(t);
+ const engine=fixture(data,{search:{status:()=>({configured:true,selected:'bing'}),search:async(q,signal,provider)=>{
+  if(provider==='bing')throw Object.assign(Error('Search limited'),{code:'SEARCH_BLOCKED',nonRetryable:true});
+  assert.equal(provider,'duckduckgo');return [{url:'https://example.org/study'}];
+ }}});
+ const run=engine.start({question:'Result?',mode:'quick',model:'p/model'});
+ assert.equal((await settled(engine,run.id)).status,'failed');await new Promise(r=>setImmediate(r));
+ engine.resume(run.id,'duckduckgo');
+ const result=await settled(engine,run.id);assert.equal(result.status,'completed',result.error);assert.equal(result.searchProvider,'duckduckgo');
+});
 test('only exact retrieved passages can ground claims',()=>{
  const sources=[{id:'S1',text:quote}];
  assert.equal(groundedClaims([{text:'Result is 42 units.',sourceId:'S1',quote},{text:'Invented result.',sourceId:'S2',quote},{text:'Fake quoted result.',sourceId:'S1',quote:'This quote was never in the source.'}],sources).length,1);

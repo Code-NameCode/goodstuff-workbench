@@ -37,6 +37,25 @@ export function extractReference(body,contentType='text/plain'){
  }
  return {title:'',text:body.trim().slice(0,60000)};
 }
+
+// Parse downloaded HTML without executing scripts or loading subresources.
+// Keep the original metadata and use the existing extractor for non-articles.
+let readabilityModules;
+export async function extractReadableReference(body,contentType='text/plain',url){
+ const fallback=extractReference(body,contentType);
+ if(!/html|xhtml/i.test(contentType)&&!/^\s*<!doctype html|^\s*<html/i.test(body))return fallback;
+ try{
+  readabilityModules??=Promise.all([import('jsdom'),import('@mozilla/readability')]);
+  const [{JSDOM,VirtualConsole},{Readability}]=await readabilityModules;
+  const dom=new JSDOM(body,{url,virtualConsole:new VirtualConsole()});
+  try{
+   const article=new Readability(dom.window.document,{charThreshold:100}).parse();
+   const text=article?.content?extractReference(article.content,'text/html').text:'';
+   if(!text||text.length<80)return fallback;
+   return {...fallback,title:article.title||fallback.title,text:text.slice(0,60000)};
+  }finally{dom.window.close();}
+ }catch{return fallback;}
+}
 async function get(url,signal){
  const u=new URL(url);
  if(!['http:','https:'].includes(u.protocol)||u.username||u.password||u.port&&!['80','443'].includes(u.port))throw Error('Unsupported URL or port');
@@ -102,7 +121,7 @@ export async function readPublicLink(url,externalSignal){
    try{const pages=[];for(let n=1;n<=Math.min(doc.numPages,15);n++){const page=await doc.getPage(n),content=await page.getTextContent();pages.push(content.items.map(i=>i.str||'').join(' '));}return {finalUrl:current,title:'PDF document',text:pages.join('\n').slice(0,60000)};}
    finally{await doc.destroy();}
   }
-  return {...extractReference(bytes.toString('utf8'),type),finalUrl:current};
+  return {...await extractReadableReference(bytes.toString('utf8'),type,current),finalUrl:current};
  }
  throw Error('Too many redirects');
 }

@@ -5,9 +5,10 @@ import {piCustomTabTools} from './custom-tab-tools.mjs';
 import {inspectPublicPage} from './web-reference.mjs';
 
 // One runtime per turn keeps credentials and provider changes isolated between runs.
-export function startPiTurn({record,project,model,providers,connections,data,plan,skillOnly,childOnly,subagents,subagentGrant,context,browserGrant,browserService,tabService,onEvent}){
+export function startPiTurn({record,project,model,providers,connections,mcp,data,plan,skillOnly,childOnly,subagents,subagentGrant,context,browserGrant,browserService,tabService,onEvent}){
  let agentSession,modelRuntime,unsubscribe,cancelled=false;
- const kill=()=>{cancelled=true;void agentSession?.abort().catch(()=>{});return true;};
+ const controller=new AbortController();
+ const kill=()=>{cancelled=true;controller.abort();void agentSession?.abort().catch(()=>{});return true;};
  const done=(async()=>{
   const {createAgentSession,ModelRuntime,SessionManager,SettingsManager,DefaultResourceLoader}=await import('@earendil-works/pi-coding-agent');
   const {Type}=await import('typebox');
@@ -39,6 +40,7 @@ export function startPiTurn({record,project,model,providers,connections,data,pla
    });
    await resources.reload();
    const customTools=[];
+   if(mcp&&!skillOnly&&!childOnly)customTools.push(...await mcp.piTools(Type,plan,controller.signal));
    if(record.customAgent?.id==='seo'&&!skillOnly&&!childOnly)customTools.push({
     name:'inspect_public_page',label:'Inspect public page',
     description:'Read a public URL for SEO evidence, including HTTP status, redirects, metadata, headings, links and JSON-LD. Use only after the user selects a tier. Fetch robots.txt and sitemap URLs as needed. JavaScript is not rendered.',

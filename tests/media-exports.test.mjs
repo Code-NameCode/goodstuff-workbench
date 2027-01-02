@@ -13,6 +13,8 @@ import {createSubagents} from '../server/subagents.mjs';
 const svg='<?xml version="1.0"?><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><rect width="10" height="10" fill="#123456"/></svg>';
 test('SVG uploads are validated and active content is rejected',()=>{
  assert.match(validateSvg(svg).toString(),/<rect/);
+ assert.match(validateSvg('<svg xmlns="http://www.w3.org/2000/svg"><path d="M0 0L10 10" stroke-miterlimit="4" vector-effect="non-scaling-stroke" paint-order="stroke fill" pathLength="10"/><text xml:space="preserve">Hello</text></svg>').toString(),/stroke-miterlimit/);
+ assert.throws(()=>validateSvg('<svg xmlns="http://www.w3.org/2000/svg"><rect onload="alert(1)"/></svg>'),/Unsafe SVG attribute: onload/);
  for(const bad of ['<script>alert(1)</script>','<foreignObject/>','<rect onload="alert(1)"/>','<use href="https://example.com/a.svg"/>','<style>@import "https://example.com";</style>']){
   assert.throws(()=>validateSvg('<svg xmlns="http://www.w3.org/2000/svg">'+bad+'</svg>'));
  }

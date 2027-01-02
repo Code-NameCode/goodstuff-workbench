@@ -1,0 +1,67 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 4 84 84" width="600" height="600">
+<style>
+.fall{animation:fall 6s linear infinite}@keyframes fall{0%{opacity:1;transform:translateY(-1px);animation-timing-function:cubic-bezier(.55,0,1,.5)}10%{opacity:1;transform:translateY(13px)}10.1%,100%{opacity:0}}
+.short{animation:short 6s linear infinite}@keyframes short{0%,10%{stroke-dashoffset:101;opacity:0;animation-timing-function:cubic-bezier(.4,0,.2,1)}10.1%{opacity:1;stroke-dashoffset:99}30%,100%{stroke-dashoffset:0;opacity:1}}
+.long{animation:long 6s linear infinite}@keyframes long{0%,10%{stroke-dashoffset:101;opacity:0;animation-timing-function:cubic-bezier(.4,0,.2,1)}10.1%{opacity:1;stroke-dashoffset:99}44%,100%{stroke-dashoffset:0;opacity:1}}
+.bar{animation:bar 6s linear infinite;transform-origin:76px 46px}@keyframes bar{0%,28%{transform:scaleX(0);animation-timing-function:cubic-bezier(.3,1.5,.5,1)}40%,100%{transform:scaleX(1)}}
+.melt{animation:melt 6s linear infinite;transform-origin:42px 80px}@keyframes melt{0%,72%{transform:none;opacity:1;animation-timing-function:cubic-bezier(.6,0,.9,.6)}90%{transform:scale(1.12,.07);opacity:1}97%,100%{transform:scale(.3,0);opacity:0}}
+.crisp{animation:crisp 6s linear infinite}@keyframes crisp{0%,42%{opacity:0}48%,70%{opacity:1}75%,100%{opacity:0}}
+.beat{animation:beat 6s linear infinite;transform-origin:42px 46px}@keyframes beat{0%,48%,56%,62%,100%{transform:scale(1)}51%{transform:scale(1.06)}59%{transform:scale(1.035)}}
+.s0{animation:s0 6s linear infinite}@keyframes s0{0%,10%{opacity:0;transform:none}10.1%{opacity:1}17%{opacity:1;transform:translate(-11.9px,-6.3px)}26%,100%{opacity:0;transform:translate(-17px,5px) scale(.3)}}
+.s1{animation:s1 6s linear infinite}@keyframes s1{0%,10%{opacity:0;transform:none}10.1%{opacity:1}17%{opacity:1;transform:translate(-7px,-9.1px)}26%,100%{opacity:0;transform:translate(-10px,1px) scale(.3)}}
+.s2{animation:s2 6s linear infinite}@keyframes s2{0%,10%{opacity:0;transform:none}10.1%{opacity:1}17%{opacity:1;transform:translate(6.3px,-9.8px)}26%,100%{opacity:0;transform:translate(9px,0px) scale(.3)}}
+.s3{animation:s3 6s linear infinite}@keyframes s3{0%,10%{opacity:0;transform:none}10.1%{opacity:1}17%{opacity:1;transform:translate(12.6px,-5.6px)}26%,100%{opacity:0;transform:translate(18px,6px) scale(.3)}}
+.d0{animation:d0 6s linear infinite}@keyframes d0{0%,58%{opacity:0;transform:none}59%{opacity:1}70%{opacity:1;transform:translateY(9px)}75%,100%{opacity:0;transform:translateY(14px)}}
+.d1{animation:d1 6s linear infinite}@keyframes d1{0%,62%{opacity:0;transform:none}63%{opacity:1}74%{opacity:1;transform:translateY(7px)}79%,100%{opacity:0;transform:translateY(12px)}}
+.d2{animation:d2 6s linear infinite}@keyframes d2{0%,55%{opacity:0;transform:none}56%{opacity:1}67%{opacity:1;transform:translateY(14px)}72%,100%{opacity:0;transform:translateY(19px)}}
+.t0,.b0{transform-origin:22px 72px}.t0{animation:t0 6s ease-in infinite}.b0{animation:b0 6s ease-in infinite}@keyframes t0{0%,34%{transform:scaleY(0);opacity:1}72%{transform:scaleY(1);opacity:1}82%,100%{transform:scaleY(1.3);opacity:0}}@keyframes b0{0%,34%{transform:none;opacity:0}36%{opacity:1}72%{transform:translateY(11px);opacity:1}84%{transform:translateY(27px);opacity:1}85%,100%{opacity:0}}
+.t1,.b1{transform-origin:36px 78px}.t1{animation:t1 6s ease-in infinite}.b1{animation:b1 6s ease-in infinite}@keyframes t1{0%,46%{transform:scaleY(0);opacity:1}72%{transform:scaleY(1);opacity:1}82%,100%{transform:scaleY(1.3);opacity:0}}@keyframes b1{0%,46%{transform:none;opacity:0}48%{opacity:1}72%{transform:translateY(8px);opacity:1}84%{transform:translateY(24px);opacity:1}85%,100%{opacity:0}}
+.t2,.b2{transform-origin:57px 76px}.t2{animation:t2 6s ease-in infinite}.b2{animation:b2 6s ease-in infinite}@keyframes t2{0%,40%{transform:scaleY(0);opacity:1}72%{transform:scaleY(1);opacity:1}82%,100%{transform:scaleY(1.3);opacity:0}}@keyframes b2{0%,40%{transform:none;opacity:0}42%{opacity:1}72%{transform:translateY(10px);opacity:1}84%{transform:translateY(26px);opacity:1}85%,100%{opacity:0}}
+.t3,.b3{transform-origin:72px 51px}.t3{animation:t3 6s ease-in infinite}.b3{animation:b3 6s ease-in infinite}@keyframes t3{0%,36%{transform:scaleY(0);opacity:1}72%{transform:scaleY(1);opacity:1}82%,100%{transform:scaleY(1.3);opacity:0}}@keyframes b3{0%,36%{transform:none;opacity:0}38%{opacity:1}72%{transform:translateY(20px);opacity:1}84%{transform:translateY(36px);opacity:1}85%,100%{opacity:0}}
+.t4,.b4{transform-origin:62px 23px}.t4{animation:t4 6s ease-in infinite}.b4{animation:b4 6s ease-in infinite}@keyframes t4{0%,50%{transform:scaleY(0);opacity:1}72%{transform:scaleY(1);opacity:1}82%,100%{transform:scaleY(1.3);opacity:0}}@keyframes b4{0%,50%{transform:none;opacity:0}52%{opacity:1}72%{transform:translateY(8px);opacity:1}84%{transform:translateY(24px);opacity:1}85%,100%{opacity:0}}
+.spots{animation:spots 6s ease-in infinite}@keyframes spots{0%,10%{opacity:0}11%,80%{opacity:1}96%,100%{opacity:0}}
+.pool{animation:pool 6s ease-in infinite;transform-origin:42px 83px}@keyframes pool{0%,68%{transform:scale(0);opacity:1}90%{transform:scale(1);opacity:1}99%,100%{transform:scale(1.08);opacity:0}}
+@media(prefers-reduced-motion:reduce){*{animation:none!important}.fx{display:none}.still{display:inline}}
+.still{display:none}
+</style>
+<defs>
+<linearGradient id="red" gradientUnits="userSpaceOnUse" x1="0" y1="12" x2="0" y2="80"><stop stop-color="#ff4258"/><stop offset=".5" stop-color="#c41432"/><stop offset="1" stop-color="#680b1c"/></linearGradient>
+<filter id="wet" filterUnits="userSpaceOnUse" x="-10" y="-20" width="104" height="130" color-interpolation-filters="sRGB">
+<feGaussianBlur in="SourceGraphic" stdDeviation=".8"/>
+<feColorMatrix values="1 0 0 0 0 0 1 0 0 0 0 0 1 0 0 0 0 0 18 -8" result="goo"/>
+<feTurbulence type="fractalNoise" baseFrequency=".13" numOctaves="3" seed="4" result="n"/>
+<feDisplacementMap in="goo" in2="n" scale="3.2" xChannelSelector="R" yChannelSelector="G" result="body"/>
+<feGaussianBlur in="body" stdDeviation="1.5" result="h"/>
+<feSpecularLighting in="h" surfaceScale="5" specularConstant="1" specularExponent="28" lighting-color="#ffd9d9" result="spec"><feDistantLight azimuth="235" elevation="42"/></feSpecularLighting>
+<feComposite in="spec" in2="body" operator="in" result="lit"/>
+<feComposite in="lit" in2="body" operator="arithmetic" k2=".85" k3="1"/>
+</filter>
+<mask id="flow" maskUnits="userSpaceOnUse" x="0" y="0" width="84" height="90" fill="none" stroke="white" stroke-width="21" stroke-linecap="round">
+<path class="short" d="M42 19A27 27 0 0 1 69 40" pathLength="100" stroke-dasharray="100 200"/>
+<path class="long" d="M42 19A27 27 0 1 0 69 53" pathLength="100" stroke-dasharray="100 200"/>
+</mask>
+<g id="shape"><path d="M42 12C22 12 8 26 8 46s14 34 34 34c16 0 28-10 32-24H58c-3 8-9 12-16 12-12 0-20-8-20-22s8-22 20-22c8 0 14 4 16 12h16c-4-14-16-24-32-24Z"/><rect x="48" y="40" width="28" height="12" rx="3"/></g>
+</defs>
+<g class="fx" filter="url(#wet)" fill="url(#red)">
+<g class="melt"><path d="M42 12C22 12 8 26 8 46s14 34 34 34c16 0 28-10 32-24H58c-3 8-9 12-16 12-12 0-20-8-20-22s8-22 20-22c8 0 14 4 16 12h16c-4-14-16-24-32-24Z" mask="url(#flow)"/><rect class="bar" x="48" y="40" width="28" height="12" rx="3"/></g>
+<path class="fall" d="M42 0L45.5 6A4 4 0 1 1 38.5 6Z" opacity="0"/>
+<circle class="s0" cx="42" cy="17" r="1.6" opacity="0"/>
+<circle class="s1" cx="42" cy="17" r="2.2" opacity="0"/>
+<circle class="s2" cx="42" cy="17" r="2.2" opacity="0"/>
+<circle class="s3" cx="42" cy="17" r="1.6" opacity="0"/>
+<circle class="d0" cx="27" cy="75" r="2.1" opacity="0"/>
+<circle class="d1" cx="56" cy="75" r="2.1" opacity="0"/>
+<circle class="d2" cx="73" cy="51" r="2.1" opacity="0"/>
+</g>
+<g class="fx" filter="url(#wet)" fill="#a60e28">
+<g class="spots" opacity="0"><circle cx="3.0" cy="6.0" r="0.7"/><circle cx="20.3" cy="19.7" r="1.1"/><circle cx="37.6" cy="33.5" r="1.5"/><circle cx="54.9" cy="47.2" r="2.3"/><circle cx="72.2" cy="60.9" r="0.7"/><circle cx="11.5" cy="74.7" r="1.1"/><circle cx="28.9" cy="12.4" r="1.5"/><circle cx="46.2" cy="26.1" r="2.3"/><circle cx="63.5" cy="39.8" r="0.7"/><circle cx="80.8" cy="53.6" r="1.1"/><circle cx="20.1" cy="67.3" r="1.5"/><circle cx="37.4" cy="81.0" r="2.3"/><circle cx="54.7" cy="18.8" r="0.7"/><circle cx="72.0" cy="32.5" r="1.1"/><circle cx="11.3" cy="46.2" r="1.5"/><circle cx="28.6" cy="60.0" r="2.3"/><circle cx="46.0" cy="73.7" r="0.7"/><circle cx="63.3" cy="11.4" r="1.1"/><circle cx="80.6" cy="25.1" r="1.5"/><circle cx="19.9" cy="38.9" r="2.3"/><circle cx="37.2" cy="52.6" r="0.7"/><circle cx="54.5" cy="66.3" r="1.1"/><circle cx="71.8" cy="80.1" r="1.5"/><circle cx="11.1" cy="17.8" r="2.3"/><circle cx="28.4" cy="31.5" r="0.7"/><circle cx="45.7" cy="45.3" r="1.1"/><circle cx="63.1" cy="59.0" r="1.5"/><circle cx="80.4" cy="72.7" r="2.3"/><circle cx="19.7" cy="10.4" r="0.7"/><circle cx="37.0" cy="24.2" r="1.1"/><circle cx="54.3" cy="37.9" r="1.5"/><circle cx="71.6" cy="51.6" r="2.3"/><circle cx="10.9" cy="65.4" r="0.7"/><circle cx="28.2" cy="79.1" r="1.1"/><circle cx="45.5" cy="16.8" r="1.5"/><circle cx="62.8" cy="30.6" r="2.3"/></g>
+<ellipse class="pool" cx="42" cy="83" rx="36" ry="4.5" opacity="0"/>
+</g>
+<g class="fx" filter="url(#wet)" fill="#b0102b"><rect class="t0" x="21.1" y="70" width="1.8" height="13" opacity="0"/><circle class="b0" cx="22" cy="72" r="2" opacity="0"/>
+<rect class="t1" x="35.1" y="76" width="1.8" height="10" opacity="0"/><circle class="b1" cx="36" cy="78" r="2" opacity="0"/>
+<rect class="t2" x="56.1" y="74" width="1.8" height="12" opacity="0"/><circle class="b2" cx="57" cy="76" r="2" opacity="0"/>
+<rect class="t3" x="71.1" y="49" width="1.8" height="22" opacity="0"/><circle class="b3" cx="72" cy="51" r="2" opacity="0"/>
+<rect class="t4" x="61.1" y="21" width="1.8" height="10" opacity="0"/><circle class="b4" cx="62" cy="23" r="2" opacity="0"/></g>
+<g class="crisp fx"><g class="beat" filter="url(#wet)" fill="url(#red)"><use href="#shape"/></g></g>
+<use class="still" href="#shape" fill="url(#red)"/>
+</svg>

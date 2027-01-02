@@ -9,6 +9,17 @@ const stamp=()=>new Date().toISOString();
 const clean=s=>String(s??'').replace(/\s+/g,' ').trim();
 const hash=s=>createHash('sha256').update(s).digest('hex');
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+export function questionUrls(question){
+ const urls=[];
+ for(const match of String(question).matchAll(/https?:\/\/[^\s<>"']+/gi)){
+  try{
+   const url=new URL(match[0].replace(/[.,;:!?\])}]+$/g,''));url.hash='';
+   if(!url.username&&!url.password&&!urls.includes(url.href))urls.push(url.href);
+   if(urls.length===5)break;
+  }catch{}
+ }
+ return urls;
+}
 export const researchAgents=[
  {id:'planner',name:'Research planner',instruction:'Plan targeted searches and identify unanswered questions.'},
  {id:'researcher',name:'Source researcher',instruction:'Extract relevant evidence from retrieved sources.'},
@@ -84,7 +95,7 @@ export function createDeepResearch({data,findProject,providers,search,broadcast=
  }
  function get(id){const r=records.get(id);if(!r)throw Error('Research run not found');return r;}
  function publicRun(r){
-  return {id:r.id,projectId:r.projectId,question:r.question,mode:r.mode,status:r.status,stage:r.stage,agent:r.agent,round:r.round,created:r.created,updated:r.updated,usage:r.usage,error:r.error};
+  return {id:r.id,projectId:r.projectId,question:r.question,mode:r.mode,status:r.status,stage:r.stage,agent:r.agent,round:r.round,created:r.created,updated:r.updated,usage:r.usage,error:r.error,searchProvider:r.searchProvider};
  }
  function list(projectId){findProject(projectId);return [...records.values()].filter(r=>r.projectId===projectId).sort((a,b)=>b.created.localeCompare(a.created)).map(publicRun);}
  function listAll(){
@@ -104,7 +115,7 @@ export function createDeepResearch({data,findProject,providers,search,broadcast=
   if(!searchConfig.configured)throw Error('Configure a web search provider in Deep Research settings first');
   if(active.size>=2)throw Error('Two research runs are already active');
   const reportDetails=Object.fromEntries(['title','preparedFor','author','confidentiality'].map(key=>[key,clean(input.reportDetails?.[key]).slice(0,120)]));
-  const r={id:randomUUID(),projectId:input.projectId||null,question,mode:mode.id,model:input.model,agentModels,searchProvider:searchConfig.selected,reportDetails,template:structuredClone(templates[mode.id][0]),
+  const r={id:randomUUID(),projectId:input.projectId||null,question,mode:mode.id,model:input.model,agentModels,searchProvider:searchConfig.selected||'duckduckgo',reportDetails,template:structuredClone(templates[mode.id][0]),
    status:'running',stage:'Planning',round:0,created:stamp(),updated:stamp(),sources:[],claims:[],limitations:[],questions:[],report:'',
    usage:{modelCalls:0,searches:0,documents:0,estimatedTokens:0},queries:[],checkpoint:{round:0,sources:[],claims:[],limitations:[],questions:[],queries:[]}};
   records.set(r.id,r);save(r);launch(r);return publicRun(r);
@@ -186,12 +197,21 @@ export function createDeepResearch({data,findProject,providers,search,broadcast=
   for(const k of ['round','sources','claims','limitations','questions','queries'])r[k]=structuredClone(oldCheckpoint[k]??[]);
   if(recovered)for(const k of ['sources','queries','questions','limitations'])r[k]=recovered[k];
   let pending=structuredClone(oldCheckpoint.pending||recovered?.pending||null);
+  let seeded=!!(oldCheckpoint.seeded||oldCheckpoint.round||oldCheckpoint.pending||recovered);
   const searchLimit=mode.queries*mode.rounds+6;
   function checkpoint(){
-   r.checkpoint=structuredClone({round:r.round,sources:r.sources,claims:r.claims,limitations:r.limitations,questions:r.questions,queries:r.queries,pending});
+   r.checkpoint=structuredClone({round:r.round,sources:r.sources,claims:r.claims,limitations:r.limitations,questions:r.questions,queries:r.queries,pending,seeded});
    save(r);
   }
   r.report='';delete r.error;
+  if(!seeded){
+   seeded=true;
+   const urls=questionUrls(r.question);
+   if(urls.length){
+    pending={round:0,phase:'read',seed:true,queries:[],queryIndex:0,found:urls.map(url=>({url,title:url})),readIndex:0,batchIds:[],candidates:[],extractIndex:0,verifyIndex:0};
+   }
+   checkpoint();
+  }
   while(pending||r.round<mode.rounds){
    if(!pending){
     if(r.usage.searches>=searchLimit){r.limitations.push('Search budget reached.');break;}
@@ -216,6 +236,10 @@ export function createDeepResearch({data,findProject,providers,search,broadcast=
       });
       pending.found.push(...hits.slice(0,10));r.queries.push(query);pending.queryIndex++;checkpoint();
      }catch(error){
+      if(error.code==='SEARCH_BLOCKED'){
+       if(!r.sources.length&&!pending.found.length)throw error;
+       r.limitations.push(error.message);pending.blocked=true;break;
+      }
       if(error.code!=='RESEARCH_SEARCH_BUDGET')throw error;
       r.limitations.push('Search budget reached before all planned queries ran.');break;
      }
@@ -271,7 +295,10 @@ export function createDeepResearch({data,findProject,providers,search,broadcast=
      pending.verifyIndex+=candidates.length;checkpoint();
     }
    }
+   const wasSeed=pending.seed,blocked=pending.blocked;
    r.round=pending.round;pending=null;checkpoint();
+   if(blocked)break;
+   if(wasSeed)continue;
    if(r.sources.length>=mode.documents){if(r.questions.length)r.limitations.push('Source budget reached.');break;}
    if(r.usage.searches>=searchLimit){if(r.questions.length)r.limitations.push('Search budget reached.');break;}
    if(!r.questions.length)break;
@@ -323,11 +350,13 @@ export function createDeepResearch({data,findProject,providers,search,broadcast=
   if(limitations.length&&!r.template.sections.some(s=>s.id==='limitations'))r.report+='\n\n> Research limitations\n'+limitations.map(x=>'> - '+clean(x).slice(0,400).replace(/[\[\]<>]/g,'')).join('\n');
  }
  function stop(id){const r=get(id);active.get(id)?.abort(new Error('Stopped by user'));return publicRun(r);}
- function resume(id){
+ function resume(id,selectedProvider){
   const r=get(id);if(r.projectId)findProject(r.projectId);
   if(active.has(id)||!['stopped','interrupted','failed'].includes(r.status))throw Error('This run cannot be resumed');
   if(active.size>=2)throw Error('Two research runs are already active');
-  if([r.model,...Object.values(r.agentModels||{})].some(id=>!providers.models().some(m=>m.id===id))||!search.status(r.searchProvider).configured)throw Error('Restore the model and search configuration before resuming');
+  const nextProvider=selectedProvider||r.searchProvider;
+  if(!['bing','duckduckgo','brave'].includes(nextProvider)||[r.model,...Object.values(r.agentModels||{})].some(id=>!providers.models().some(m=>m.id===id))||!search.status(nextProvider).configured)throw Error('Restore the model and search configuration before resuming');
+  r.searchProvider=nextProvider;
   r.status='running';r.stage='Resuming';delete r.error;save(r);launch(r);return publicRun(r);
  }
  function remove(id){const r=get(id);if(active.has(id))throw Error('Stop the run first');fs.unlinkSync(path.join(runsDir,id+'.json'));records.delete(id);broadcast('research.updated',{id,projectId:r.projectId,status:'deleted'});}

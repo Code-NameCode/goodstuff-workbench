@@ -4,9 +4,13 @@
 
 Normal build commands print to the console. To save output under the ignored `.build-cache/logs/` directory, use `npm run build:logged -- build`. Supported tasks also include `build:standalone`, `build:windows`, `build:android`, `package` and `test`. The command preserves the task's exit status.
 
+For a desktop and mobile release, collect the Windows installer, signed Android APK, `stable.json` and `android.json` in the same versioned release directory. Generate the manifests after signing the binaries so their hashes match the files users will download.
+
 ## Windows
 
-Install Node.js and run `npm ci`, then `npm run build:windows` on 64-bit Windows. The NSIS installer is written to `release/Goodstuff-Work Setup 0.4.9.exe`.
+Install Node.js and run `npm ci`, then `npm run build:windows` on 64-bit Windows. The NSIS installer is written to `release/Goodstuff-Work Setup <version>.exe`.
+
+Both Windows installer commands require the offline Piper bundle in `.build-cache/piper-runtime`. To prepare it, install `piper-tts==1.8.0` and `pyinstaller==6.22.3` in a Windows x64 Python environment. Run `python -m PyInstaller --onedir --name piper-worker --collect-all piper --collect-all onnxruntime --distpath .build-cache/piper-dist --workpath .build-cache/piper-work --specpath .build-cache desktop/piper-worker.py` from the repository root. Stage the contents of `.build-cache/piper-dist/piper-worker` in `.build-cache/piper-runtime` next to `en_US-amy-low.onnx`, `en_US-amy-low.onnx.json`, and `MODEL_CARD` from the [Amy Low voice directory](https://huggingface.co/rhasspy/piper-voices/tree/v1.0.0/en/en_US/amy/low). Keep the package license files and review Piper's corresponding source obligations and the voice model's dataset provenance before distributing the installer. Both build commands synthesize a test WAV from the packaged resources before generating the installer.
 
 The desktop application includes the local workspace server and Pi agent runtime. Configure a provider and at least one model in Settings → Providers, then choose the model in the composer. Provider changes apply on the next turn. Credentials and custom headers are stored using the desktop operating system's encrypted storage. Git and any optional external agent CLIs must be installed separately. The installer is unsigned unless a Windows signing certificate is configured in electron-builder.
 

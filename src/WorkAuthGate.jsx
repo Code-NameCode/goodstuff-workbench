@@ -84,7 +84,8 @@ export default function WorkAuthGate({children,host=false}){
  async function signOut(){A(false);recovery.current=false;S('login');T(null);M('login');N('');await auth.closeHostSession();await auth.logout();}
  if(state==='ready')return <>{children}
   {admin&&(status?.administrator?<AdminUsers onClose={()=>A(false)} onLogout={signOut}/>:<div className="work-account-menu"><strong>Account</strong><button onClick={signOut}>Log out</button><button onClick={()=>A(false)}>Close</button></div>)}</>;
- return <WorkAuthScreen state={state} status={status} mode={mode} setMode={next=>{M(next);N('');P('');}}
+ return <>{host&&window.workbenchDesktop?.customTitleBar&&<div className="window-titlebar auth-titlebar"><span>Goodstuff-Work</span></div>}
+ <WorkAuthScreen state={state} status={status} mode={mode} setMode={next=>{M(next);N('');P('');}}
   email={email} setEmail={E} password={password} setPassword={P} message={message} busy={busy}
-  submit={submit} verify={verify} signOut={signOut}/>;
+  submit={submit} verify={verify} signOut={signOut}/></>;
 }

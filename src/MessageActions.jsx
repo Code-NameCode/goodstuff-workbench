@@ -98,19 +98,24 @@ export default function MessageActions({message,title,fail}){
     if(!desktop?.speakText)throw Error('No compatible local voice is available');
     await desktop.speakText(segments.slice(index).join('\n\n'));
    }
-  }catch(error){if(!cancelled)fail(Error(error.message||'Could not read this response aloud'));}
+  }catch(error){
+   if(!cancelled){
+    desktop?.stopSpeaking?.();
+    const message=error.message?.replace(/^Error invoking remote method 'speech:synthesize': Error: /,'');
+    fail(Error(message||'Could not read this response aloud'));
+   }
+  }
   finally{
    releaseAudio();
-   setPreparing(false);
    if(activePlayback===operation)activePlayback=null;
-   if(playback.current===operation){playback.current=null;setReading(false);}
+   if(playback.current===operation){playback.current=null;setPreparing(false);setReading(false);}
   }
  }
  return <div className="message-actions" aria-label="Message actions">
   <button type="button" className="icon-btn" aria-label={copied?'Copied':'Copy message'} title={copied?'Copied':'Copy'} onClick={copy}>{copied?<Check/>:<Copy/>}</button>
   {assistant&&<>
    <button type="button" className="icon-btn" aria-label="Download as Markdown" title="Download as Markdown" onClick={download}><Download/></button>
-   <button type="button" className="icon-btn" aria-label={reading?'Stop reading':'Read aloud'} title={preparing?'Preparing neural voice. First use downloads the model. Click to stop.':reading?'Stop reading':'Read aloud'} onClick={read}>{reading?<Square/>:<Volume2/>}</button>
+   <button type="button" className="icon-btn" aria-label={reading?'Stop reading':'Read aloud'} title={preparing?'Preparing offline voice. Click to stop.':reading?'Stop reading':'Read aloud'} onClick={read}>{reading?<Square/>:<Volume2/>}</button>
    {preparing&&<span role="status" className="speech-status">Preparing voice…</span>}
   </>}
  </div>;

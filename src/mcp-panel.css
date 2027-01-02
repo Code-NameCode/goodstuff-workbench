@@ -1,0 +1,13 @@
+.mcp-panel{display:grid;gap:12px;min-width:0;max-width:900px}
+.mcp-panel :is(h2,h3,p){margin:0}
+.mcp-config,.mcp-server,.mcp-preview{display:grid;gap:10px;border:1px solid var(--line);background:var(--panel);border-radius:10px;padding:16px;min-width:0}
+.mcp-config code,.mcp-preview pre{overflow-wrap:anywhere;white-space:pre-wrap}
+.mcp-server header,.mcp-actions{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.mcp-server small,.mcp-tool small{display:block;color:var(--muted);overflow-wrap:anywhere}
+.mcp-tool,.mcp-prompt{display:flex;flex-wrap:wrap;gap:8px;align-items:center;border-top:1px solid var(--line);padding:10px 0}
+.mcp-tool>strong,.mcp-tool>small{width:100%;overflow-wrap:anywhere}
+.mcp-tool label{display:flex;align-items:center;gap:5px}
+.mcp-tool input{width:auto}
+.mcp-item{margin:3px;text-align:left;overflow-wrap:anywhere}
+.mcp-preview pre{max-height:280px;overflow:auto}
+.mcp-panel [role=alert]{color:var(--danger,#ef7777)}

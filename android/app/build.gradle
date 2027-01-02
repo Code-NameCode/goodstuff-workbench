@@ -7,8 +7,8 @@ android {
         applicationId 'za.co.goodstuff.work'
         minSdk 26
         targetSdk 35
-        versionCode 19
-        versionName '0.5.8'
+        versionCode 24
+        versionName '0.5.13'
     }
     signingConfigs {
         if (System.getenv('GOODSTUFF_ANDROID_KEYSTORE') && System.getenv('GOODSTUFF_ANDROID_STORE_PASSWORD')) {

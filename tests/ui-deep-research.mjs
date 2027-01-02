@@ -10,11 +10,12 @@ try{
  process.env.WORKBENCH_DATA=dir;
  process.env.WORKBENCH_VAULT_KEY=Buffer.alloc(32,7).toString('base64');
  delete process.env.BRAVE_SEARCH_API_KEY;
- const {startServer}=await import('../server/index.mjs');
+ const {startServer,authenticateWorkPage}=await import('./work-server-fixture.mjs');
  server=startServer(0);await new Promise(resolve=>server.once('listening',resolve));
  const binary=process.env.CHROME_PATH||(process.platform==='win32'?'C:/Program Files/Google/Chrome/Application/chrome.exe':chromium.executablePath());
  browser=await chromium.launch({executablePath:binary,headless:true});
  const page=await browser.newPage();
+ await authenticateWorkPage(page);
  await page.goto('http://127.0.0.1:'+server.address().port);
  await page.locator('#startup-splash').waitFor({state:'hidden'});
  const api=(route,method='GET',body)=>page.evaluate(async({route,method,body})=>{

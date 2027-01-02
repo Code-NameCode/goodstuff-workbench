@@ -71,6 +71,7 @@
  .chat-asset-view header>.icon-btn{width:44px;height:44px}
 }
 .artifact-image{flex:1;min-height:0;overflow:auto;display:grid;place-items:center;padding:12px}.artifact-image img{max-width:100%;max-height:100%;object-fit:contain}
+.file-video-preview video{display:block;width:100%;max-width:100%;max-height:100%;object-fit:contain}
 .pdf-view{display:flex;flex:1;min-height:0;flex-direction:column;overflow:hidden}
 .pdf-controls{display:flex;align-items:center;padding:4px 8px;color:var(--muted);gap:7px;border-bottom:1px solid var(--line);font-size:calc(12px * var(--font-scale, 1))}.pdf-controls a{color:var(--accent);text-decoration:none}
 .pdf-split{flex:1;min-height:0;display:flex;flex-direction:column}

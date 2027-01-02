@@ -1,0 +1,273 @@
+/* Blood Lang font assets from anomalyco/blood at b56403a183b80083b40cb0812d8a2be2c4a81aaa. */
+@font-face {
+  font-family: "WB Blood Open Mono";
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url("/fonts/blood-lang/openmono-regular-latin.woff2") format("woff2");
+  unicode-range: U+0020-007E, U+00A0-017F, U+03A3, U+03C3, U+2000-200D, U+2010-2029, U+202F-2064, U+2070, U+2074-2079, U+2080-2081, U+20AC, U+2122, U+2190-21FF, U+2211-2212, U+2219-221A, U+221E, U+2248, U+2260, U+2264-2265, U+22C5, U+22EF, U+2303, U+2318, U+2325, U+232B, U+238B, U+23CE, U+2500-25FF, U+26A0, U+2713, U+2715-2717, U+FFFD, U+10C0DE;
+}
+
+@font-face {
+  font-family: "WB Blood Open Mono";
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url("/fonts/blood-lang/openmono-regular-rest.woff2") format("woff2");
+  unicode-range: U+0180-03A1, U+03A4-03C2, U+03C4-03FF, U+0531-058F, U+0E3F, U+1D00-1DBF, U+1E00-1FFE, U+2071, U+207A-207F, U+2082-209C, U+20A1-20AB, U+20AD-20C0, U+20D2, U+20D8, U+20EB, U+2100-2121, U+2124-218B, U+2200-2210, U+2213-2218, U+221B-221D, U+221F-2247, U+2249-225F, U+2261-2263, U+2266-22C4, U+22C6-22EE, U+22F0-2302, U+2304-2317, U+2319-2324, U+2326-232A, U+232D-238A, U+238D-23CC, U+23CF-2429, U+266D, U+266F, U+2687, U+2699, U+2731, U+2736, U+274C, U+2794, U+279C-279E, U+27DC, U+27E6-27EB, U+27F3, U+2916, U+2948, U+294A, U+2987-2988, U+29BF, U+2A00, U+2A05-2A06, U+2ADC, U+2AEE, U+2B0E-2B13, U+2B16, U+2B1D, U+2B25, U+2B29-2B2A, U+2B30, U+2C60-2C7F, U+A720-A7FF, U+AB30-AB6B, U+E0B8, U+E0BA, U+E0BC, U+E0BE, U+F882-F892, U+FB01-FB02, U+10788-107B9, U+1CD06-1CEAB, U+1D538-1D56B, U+1DF05-1DF1D, U+1FB82-1FBE7;
+}
+
+@font-face {
+  font-family: "WB Blood Open Mono";
+  font-style: normal;
+  font-weight: 500 700;
+  font-display: swap;
+  src: url("/fonts/blood-lang/openmono-bold-latin.woff2") format("woff2");
+  unicode-range: U+0020-007E, U+00A0-017F, U+03A3, U+03C3, U+2000-200D, U+2010-2029, U+202F-2064, U+2070, U+2074-2079, U+2080-2081, U+20AC, U+2122, U+2190-21FF, U+2211-2212, U+2219-221A, U+221E, U+2248, U+2260, U+2264-2265, U+22C5, U+22EF, U+2303, U+2318, U+2325, U+232B, U+238B, U+23CE, U+2500-25FF, U+26A0, U+2713, U+2715-2717, U+FFFD, U+10C0DE;
+}
+
+@font-face {
+  font-family: "WB Blood Open Mono";
+  font-style: normal;
+  font-weight: 500 700;
+  font-display: swap;
+  src: url("/fonts/blood-lang/openmono-bold-rest.woff2") format("woff2");
+  unicode-range: U+0180-03A1, U+03A4-03C2, U+03C4-03FF, U+0531-058F, U+0E3F, U+1D00-1DBF, U+1E00-1FFE, U+2071, U+207A-207F, U+2082-209C, U+20A1-20AB, U+20AD-20C0, U+20D2, U+20D8, U+20EB, U+2100-2121, U+2124-218B, U+2200-2210, U+2213-2218, U+221B-221D, U+221F-2247, U+2249-225F, U+2261-2263, U+2266-22C4, U+22C6-22EE, U+22F0-2302, U+2304-2317, U+2319-2324, U+2326-232A, U+232D-238A, U+238D-23CC, U+23CF-2429, U+266D, U+266F, U+2687, U+2699, U+2731, U+2736, U+274C, U+2794, U+279C-279E, U+27DC, U+27E6-27EB, U+27F3, U+2916, U+2948, U+294A, U+2987-2988, U+29BF, U+2A00, U+2A05-2A06, U+2ADC, U+2AEE, U+2B0E-2B13, U+2B16, U+2B1D, U+2B25, U+2B29-2B2A, U+2B30, U+2C60-2C7F, U+A720-A7FF, U+AB30-AB6B, U+E0B8, U+E0BA, U+E0BC, U+E0BE, U+F882-F892, U+FB01-FB02, U+10788-107B9, U+1CD06-1CEAB, U+1D538-1D56B, U+1DF05-1DF1D, U+1FB82-1FBE7;
+}
+
+@font-face { font-family: "WB Blood OpenMono Kinky"; src: url("/fonts/blood-lang/openmono-kinky-400.woff2") format("woff2"); font-weight: 400; font-style: normal; font-display: swap; }
+
+@font-face { font-family: "WB Blood OpenMono Kinky"; src: url("/fonts/blood-lang/openmono-kinky-400i.woff2") format("woff2"); font-weight: 400; font-style: italic; font-display: swap; }
+
+@font-face { font-family: "WB Blood OpenMono Kinky"; src: url("/fonts/blood-lang/openmono-brand-500.woff2") format("woff2"); font-weight: 500; font-style: normal; font-display: swap; }
+
+@font-face { font-family: "WB Blood OpenMono Kinky"; src: url("/fonts/blood-lang/openmono-brand-700.woff2") format("woff2"); font-weight: 700; font-style: normal; font-display: swap; }
+
+@font-face { font-family: "WB Blood IBM Plex Mono"; src: url("/fonts/blood-lang/ibm-plex-mono-400.woff2") format("woff2"); font-weight: 400; font-display: swap; }
+
+@font-face { font-family: "WB Blood IBM Plex Mono"; src: url("/fonts/blood-lang/ibm-plex-mono-500.woff2") format("woff2"); font-weight: 500; font-display: swap; }
+
+@font-face { font-family: "WB Blood Anton"; src: url("/fonts/blood-lang/anton.woff2") format("woff2"); font-weight: 400; font-display: swap; }
+
+@font-face { font-family: "WB Blood OpenMono Cond"; src: url("/fonts/blood-lang/openmono-cond-500.woff2") format("woff2"); font-weight: 500; font-display: swap; }
+
+html[data-theme="blood-lang"] {
+  --bg: #0a0a0a;
+  --side: #0e0e0e;
+  --panel: #151515;
+  --raised: #1b1a1a;
+  --raise: var(--raised);
+  --selected: #251518;
+  --line: #302d2c;
+  --text: #f3f0ed;
+  --soft-text: #e4e1dd;
+  --muted: #a6a19b;
+  --accent: #ff4258;
+  --focus: var(--accent);
+  --blue: #93baed;
+  --danger: #fb9890;
+  --blood-success: #7ccd8e;
+  --blood-warning: #e0ae57;
+  --blood-primary: #dc1f3a;
+  --blood-primary-hover: #dc2626;
+  --blood-accent-tint: rgb(220 31 58 / 18%);
+  --on-accent: #ffffff;
+  --blood-reading-font: "WB Blood OpenMono Kinky", "WB Blood Open Mono", "WB Blood IBM Plex Mono", ui-monospace, monospace;
+  --blood-code-font: "WB Blood Open Mono", "WB Blood IBM Plex Mono", ui-monospace, monospace;
+}
+
+html[data-theme="blood-lang"] :is(.primary, .custom-agents-page .primary, .composer .send-btn:not(:disabled)) {
+  background: var(--blood-primary);
+  border-color: var(--blood-primary);
+  color: var(--on-accent);
+}
+
+html[data-theme="blood-lang"] :is(.primary, .custom-agents-page .primary, .composer .send-btn):hover:not(:disabled) {
+  background: var(--blood-primary-hover);
+  border-color: var(--blood-primary-hover);
+  color: var(--on-accent);
+  filter: none;
+}
+
+html[data-theme="blood-lang"] .theme-choice[aria-pressed="true"] {
+  background: var(--blood-accent-tint);
+}
+
+html[data-theme="blood-lang"] :is(.sidebar .new-session, .side-session.current, .dock-tab.tab-active, .tree-row.tree-active, .theme-choice[aria-pressed="true"]) {
+  background: var(--blood-accent-tint);
+  border-color: #74313c;
+  color: var(--text);
+}
+
+html[data-theme="blood-lang"] :is(.sidebar .brand-mark, .chat-mark, .session-intro .chat-mark) {
+  color: var(--blood-primary);
+}
+
+html[data-theme="blood-lang"] :is(.composer:focus-within, .sidebar-search:focus-visible, .top-command:focus-visible) {
+  border-color: var(--blood-primary);
+  box-shadow: 0 0 0 1px rgb(220 31 58 / 25%);
+}
+
+html[data-theme="blood-lang"] ::selection {
+  background: #8d2335;
+  color: #ffffff;
+}
+
+html[data-theme="blood-lang"] .repository-markdown.markdown-body {
+  --bgColor-default: var(--bg);
+  --bgColor-muted: var(--raised);
+  --fgColor-default: var(--text);
+  --fgColor-muted: var(--muted);
+  --fgColor-neutral: var(--soft-text);
+  --fgColor-accent: var(--blue);
+  --borderColor-default: var(--line);
+  --borderColor-muted: var(--line);
+  --borderColor-accent-emphasis: var(--blue);
+}
+
+html[data-theme="blood-lang"] .repository-markdown a,
+html[data-theme="blood-lang"] .repository-markdown.markdown-body .markdown-alert-note .markdown-alert-title {
+  color: var(--blue);
+}
+
+html[data-theme="blood-lang"] .repository-markdown.markdown-body .markdown-alert-tip .markdown-alert-title {
+  color: var(--blood-success);
+}
+
+html[data-theme="blood-lang"] .repository-markdown.markdown-body .markdown-alert-warning .markdown-alert-title {
+  color: var(--blood-warning);
+}
+
+html[data-theme="blood-lang"] .repository-markdown.markdown-body :is(.markdown-alert-caution, .markdown-alert-important) .markdown-alert-title {
+  color: var(--danger);
+}
+
+html[data-theme="blood-lang"][data-blood-lang-font] :is(.session-intro, .new-chat) h1 {
+  font-family: "WB Blood Anton", Impact, var(--blood-reading-font);
+}
+
+html[data-theme="blood-lang"][data-blood-lang-font] :is(.theme-settings, .page-heading, .modal) h2 {
+  font-family: "WB Blood OpenMono Cond", var(--blood-reading-font);
+}
+
+html[data-theme="blood-lang"] .chat-code-block {
+  background: var(--panel);
+  color: var(--text);
+  border-color: var(--line);
+}
+
+html[data-theme="blood-lang"] .chat-code-block :is(header, button) {
+  border-color: var(--line);
+}
+
+html[data-theme="blood-lang"] :is(.message-markdown, .repository-markdown) :is(code, pre) {
+  font-family: var(--blood-code-font);
+}
+
+/* A small static grain tile keeps the reference's printed texture inexpensive. */
+html[data-theme="blood-lang"] body::after {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: 20;
+  pointer-events: none;
+  opacity: .075;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.88' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Cpath fill='%23fff' filter='url(%23n)' d='M0 0h160v160H0z'/%3E%3C/svg%3E");
+  background-repeat: repeat;
+}
+
+html[data-theme="blood-lang"] .chat-page.fresh,
+html[data-theme="blood-lang"] .settings-layout {
+  background-image: radial-gradient(ellipse at 12% 0%, rgb(100 17 31 / 12%), transparent 48%);
+}
+
+html[data-theme="blood-lang"][data-blood-lang-font] :is(.section-label, .panel-heading, .theme-settings h2, .page-heading h2) {
+  font-family: "WB Blood OpenMono Cond", var(--blood-reading-font);
+  font-weight: 500;
+  letter-spacing: .055em;
+}
+
+html[data-theme="blood-lang"] :is(.message-markdown, .repository-markdown) a,
+html[data-theme="blood-lang"] .text-btn:hover {
+  color: var(--accent);
+}
+
+html[data-theme="blood-lang"] :is(.dock-tab.tab-active, .sidebar .side-session.current, .theme-choice[aria-pressed="true"]) {
+  box-shadow: inset 0 -2px 0 var(--blood-primary);
+}
+
+html[data-theme="blood-lang"] :is(.settings-layout > nav button[aria-current="page"], .dock-tab.tab-active) {
+  color: var(--text);
+  box-shadow: inset 0 -2px 0 var(--blood-primary);
+}
+
+html[data-theme="blood-lang"] :is(.message-markdown, .repository-markdown) mark {
+  background: var(--blood-primary);
+  color: #ffffff;
+}
+
+html[data-theme="blood-lang"] .message.user {
+  --message-fade: var(--blood-primary);
+}
+
+html[data-theme="blood-lang"] .user-message-bubble {
+  background: var(--blood-primary);
+  color: #ffffff;
+}
+
+html[data-theme="blood-lang"] :is(.message-markdown, .repository-markdown, .research-report) a[href]:not(:has(img, svg, div, p, pre)),
+html[data-theme="blood-lang"] a[href]:not([class]):not(:has(img, svg, div, p, pre)) {
+  background-color: var(--blood-primary);
+  color: #ffffff;
+  border-radius: 3px;
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+html[data-theme="blood-lang"] :is(.message-markdown, .repository-markdown, .research-report) a[href]:not(:has(img, svg, div, p, pre)):hover,
+html[data-theme="blood-lang"] a[href]:not([class]):not(:has(img, svg, div, p, pre)):hover {
+  background-color: var(--blood-primary-hover);
+  color: #ffffff;
+}
+
+html[data-theme="blood-lang"] .user-message-bubble .message-markdown a[href]:not(:has(img, svg, div, p, pre)) {
+  background-color: #ffffff;
+  color: #a5102b;
+}
+
+html[data-theme="blood-lang"] .user-message-bubble .message-markdown a[href]:not(:has(img, svg, div, p, pre)):hover {
+  background-color: #ffe2e7;
+  color: #a5102b;
+}
+
+html[data-theme="blood-lang"] a[href]:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+html[data-theme="blood-lang"] .repository-markdown.markdown-body {
+  background-color: var(--bg);
+  color: var(--text);
+}
+
+html[data-theme="blood-lang"] .repository-markdown.markdown-body :is(pre, .highlight pre, table tr:nth-child(2n), kbd) {
+  background-color: var(--panel);
+}
+
+html[data-theme="blood-lang"] .repository-markdown.markdown-body :is(td, th, blockquote, hr, h1, h2) {
+  border-color: var(--line);
+}
+
+html[data-theme="blood-lang"] .chat-code-block > header {
+  background: #191818;
+}
+
+html[data-theme="blood-lang"] .chat-code-block ::selection {
+  background: #8d2335;
+}
+
+html[data-theme="blood-lang"] .chat-page.fresh::before {
+  opacity: .9;
+}

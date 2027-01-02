@@ -1,6 +1,8 @@
+export const bloodLangThemeId='blood-lang';
 export const themePresets=[
  {id:'midnight',name:'Midnight',accent:'#65dfae',background:'#080808',text:'#f3f3f3',font:'Inter',size:14},
  {id:'daylight',name:'Daylight',accent:'#087c59',background:'#f5f6f8',text:'#20232a',font:'Inter',size:14},
+ {id:bloodLangThemeId,name:'Blood Lang',accent:'#dc1f3a',background:'#080b0f',text:'#dee2e7',font:'Inter',size:14},
 ];
 export const themeFonts=[
  {name:'Inter',css:'Inter, "Segoe UI", system-ui, sans-serif'},
@@ -24,8 +26,19 @@ function validFont(value){return typeof value==='string'&&/^[\p{L}\p{N} _-]{1,80
 export function loadThemes(storage=localStorage){
  try{
   const saved=JSON.parse(storage.getItem(storageKey)||'null');
-  const custom=Array.isArray(saved?.custom)?saved.custom.filter(t=>validTheme(t)&&!themePresets.some(p=>p.id===t.id)):[];
-  const active=[...themePresets,...custom].some(t=>t.id===saved?.active)?saved.active:'midnight';
+  const custom=Array.isArray(saved?.custom)?saved.custom.filter(t=>validTheme(t)&&!themePresets.some(p=>p.id===t.id&&p.id!==bloodLangThemeId)):[];
+  let active=saved?.active;
+  const usedIds=new Set([...themePresets,...custom].map(theme=>theme.id));
+  let suffix=1;
+  for(let i=0;i<custom.length;i++){
+   if(custom[i].id!==bloodLangThemeId)continue;
+   let id;
+   do{id='blood-lang-custom-'+suffix++;}while(usedIds.has(id));
+   usedIds.add(id);
+   custom[i]={...custom[i],id};
+   if(active===bloodLangThemeId)active=id;
+  }
+  if(!usedIds.has(active))active='midnight';
   return {active,custom,appearance:normalizeAppearance(saved?.appearance)};
  }catch{return {active:'midnight',custom:[],appearance:normalizeAppearance()};}
 }
@@ -46,7 +59,7 @@ function luminance(hexColor){
  const [r,g,b]=[1,3,5].map(i=>{const c=parseInt(hexColor.slice(i,i+2),16)/255;return c<=.04045?c/12.92:((c+.055)/1.055)**2.4;});
  return .2126*r+.7152*g+.0722*b;
 }
-export function applyTheme(theme,root=document.documentElement){
+export function applyTheme(theme,root=document.documentElement,{readingFontOverride=false}={}){
  if(!validTheme(theme))return;
  const {background:bg,text,accent}=theme;
  const vars={
@@ -58,5 +71,17 @@ export function applyTheme(theme,root=document.documentElement){
   '--on-accent':luminance(accent)>.179?'#101010':'#ffffff',
   'font-size':theme.size+'px','color-scheme':luminance(bg)>.45?'light':'dark'
  };
- for(const [key,value] of Object.entries(vars))root.style.setProperty(key,value);
+ const bloodLang=theme.id===bloodLangThemeId;
+ if(bloodLang){
+  root.setAttribute('data-theme',bloodLangThemeId);
+  root.toggleAttribute('data-blood-lang-font',!readingFontOverride);
+ }else if(root.getAttribute?.('data-theme')===bloodLangThemeId){
+  root.removeAttribute('data-theme');
+  root.removeAttribute('data-blood-lang-font');
+ }
+ for(const [key,value] of Object.entries(vars)){
+  if(bloodLang&&key.startsWith('--')&&key!=='--font-scale')root.style.removeProperty(key);
+  else if(bloodLang&&key==='font-family'&&!readingFontOverride)root.style.setProperty(key,'var(--blood-reading-font)');
+  else root.style.setProperty(key,value);
+ }
 }

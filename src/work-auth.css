@@ -66,3 +66,8 @@
 .work-auth-dialog header{display:flex;align-items:center;justify-content:space-between;gap:12px}
 .work-auth-dialog article{padding:14px 0;border-top:1px solid #405549;overflow-wrap:anywhere}
 .work-auth-dialog article p{margin:5px 0}
+.auth-titlebar{-webkit-app-region:drag;app-region:drag;box-sizing:border-box;height:32px;user-select:none}
+.auth-titlebar+.work-auth-screen{min-height:calc(100dvh - 32px)}
+.work-auth-screen :is(button,input,a,select,textarea){-webkit-app-region:no-drag;app-region:no-drag}
+.work-auth-screen .auth-shell{min-height:min(580px,calc(100dvh - 48px))}
+@media(max-width:760px){.work-auth-screen .auth-shell{min-height:0}}

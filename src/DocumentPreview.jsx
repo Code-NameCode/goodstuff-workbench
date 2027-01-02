@@ -1,4 +1,4 @@
-import React, {memo,useState} from 'react';
+import React, {memo,useEffect,useRef,useState} from 'react';
 import DOMPurify from 'dompurify';
 import {marked} from 'marked';
 import MarkdownPreview from './MarkdownPreview.jsx';
@@ -7,6 +7,16 @@ import './chat-markdown.css';
 
 const policy = "default-src 'none'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'";
 export const isRenderableText=file=>/\.(html?|md|markdown)$/i.test(file||'');
+export function VideoPreview({file,projectId,active}){
+ const video=useRef(null);
+ const [failed,setFailed]=useState(false);
+ const url='/api/video?'+new URLSearchParams({project:projectId,path:file});
+ useEffect(()=>{if(!active)video.current?.pause();},[active]);
+ if(failed)return <p className="panel-pad sub" role="alert">This MP4 couldn’t be played. It may use a codec this device doesn’t support.</p>;
+ return <div className="artifact-image file-video-preview">
+  <video ref={video} controls playsInline preload="metadata" src={url} aria-label={file} onError={()=>setFailed(true)}/>
+ </div>;
+}
 export function RenderedFile({html,title}) {
  const safe = DOMPurify.sanitize(html, {
   FORBID_TAGS:['a','base','meta','link','form','iframe','object','embed','script'],

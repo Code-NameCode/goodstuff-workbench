@@ -18,6 +18,7 @@ import {generateCustomTab} from './custom-tab-generate.mjs';
 import {browserProviderConfig} from './browser-provider-config.mjs';
 import {createPiProviders} from './pi-providers.mjs';
 import {startPiTurn} from './pi-engine.mjs';
+import {createMcpManager} from './mcp-client.mjs';
 import {linkedContext,promptLinks,socialReply} from './prompt-links.mjs';
 import {captureTarget} from './page-capture.mjs';
 import { WebSocketServer, WebSocket } from 'ws';
@@ -68,6 +69,7 @@ const mobilePairing=createMobilePairing(data);
 const soloDev=createSoloDev(data);
 const connections=connectionService(data,{onChange:()=>broadcast('connections',connections.list())});
 const piProviders=createPiProviders(data);
+const mcp=createMcpManager({data});
 const id=()=>randomUUID();
 const now=()=>new Date().toISOString();
 const codexRpcSupport=new Map();
@@ -397,7 +399,7 @@ function runSession(session,prompt,options={}){
   }
   const flush=()=>{clearTimeout(timer);timer=null;broadcast('agent.output',{sessionId:session.id,messageIndex:session.messages.indexOf(output),message:output});};
   if(!skillRequest)grantSub=subagents.grant({projectId:session.projectId,agent,model,onEvent:e=>{if(stream.consume(e)&&!timer)timer=setTimeout(flush,50);}});
-  const turn=startPiTurn({record:session,project,model,providers:piProviders,connections,data,plan,skillOnly:skillCreate,
+  const turn=startPiTurn({record:session,project,model,providers:piProviders,connections,mcp,data,plan,skillOnly:skillCreate,
    subagents,subagentGrant:grantSub,
    context:session.customAgent?.id==='seo'?Promise.resolve(context):linkedContext(prompt).then(links=>context+links).catch(()=>context),
    browserGrant:grant,browserService:agentBrowser,tabService:customTabs,onEvent:event=>{
@@ -574,6 +576,7 @@ export function startServer(port=Number(process.env.WORKBENCH_PORT||4317),{workA
  backgroundAccess=()=>workAuth.active();
  function stopLockedWork(){
   if(workAuth.active())return;
+  void mcp.close();
   for(const run of runs.values())try{run.kill();}catch{}
   for(const terminal of terminals.values())try{terminal.proc.kill();}catch{}
  }
@@ -728,6 +731,21 @@ export function startServer(port=Number(process.env.WORKBENCH_PORT||4317),{workA
    }
    if(req.method!=='GET'&&fs.existsSync(data+'.profile-pending'))return json(res,409,{error:'Restart Workbench to complete the pending profile restore.'});
    const b=req.method==='GET'?{}:await body(req,route.startsWith('/api/library')?12_000_000:4_000_000);
+   if(route.startsWith('/api/mcp/')){
+    if(!directLoopback(req,req.method!=='GET')||req.headers.forwarded||req.headers['x-forwarded-for']||req.headers['x-forwarded-host']||req.headers['x-forwarded-proto'])
+     return json(res,403,{error:'Manage MCP servers from the trusted desktop host.'});
+    if(route==='/api/mcp/status'&&req.method==='GET')return json(res,200,mcp.status());
+    if(req.method==='POST'){
+     if(route==='/api/mcp/initialize'){await mcp.initialize();return json(res,200,mcp.status());}
+     if(route==='/api/mcp/reload'){await mcp.reload();return json(res,200,mcp.status());}
+     if(route==='/api/mcp/connect'){await mcp.connect(b.server,true);return json(res,200,mcp.status());}
+     if(route==='/api/mcp/disconnect'){await mcp.disconnect(b.server);return json(res,200,mcp.status());}
+     if(route==='/api/mcp/tool'){mcp.selectTool(b.server,b.name,b.enabled,b.readOnly);return json(res,200,mcp.status());}
+     if(route==='/api/mcp/resource')return json(res,200,{text:await mcp.readResource(b.server,b.id)});
+     if(route==='/api/mcp/prompt')return json(res,200,{text:await mcp.getPrompt(b.server,b.name,b.arguments)});
+    }
+    return json(res,404,{error:'MCP route not found.'});
+   }
    if(route.startsWith('/api/solo-dev')){
     const deviceCookie=String(req.headers.cookie||'').split(';').map(x=>x.trim()).find(x=>x.startsWith('wb_device='))?.slice(10);
     if(!directLoopback(req,req.method!=='GET')&&!(deviceCookie&&mobilePairing.identity(deviceCookie)))return json(res,403,{error:'A trusted desktop or paired phone is required'});
@@ -851,7 +869,7 @@ export function startServer(port=Number(process.env.WORKBENCH_PORT||4317),{workA
     if(route==='/api/research/run'&&req.method==='GET')return json(res,200,run);
     if(route==='/api/research/run'&&req.method==='DELETE'){research.remove(run.id);return json(res,200,{ok:true});}
     if(route==='/api/research/stop'&&req.method==='POST')return json(res,200,research.stop(run.id));
-    if(route==='/api/research/resume'&&req.method==='POST')return json(res,200,research.resume(run.id));
+    if(route==='/api/research/resume'&&req.method==='POST')return json(res,200,research.resume(run.id,b.searchProvider));
    }
    if(route==='/api/council/models'&&req.method==='GET')return json(res,200,{models:piProviders.models()});
    if(route==='/api/council'&&req.method==='GET')return json(res,200,council.list(url.searchParams.get('project')));
@@ -1016,6 +1034,32 @@ export function startServer(port=Number(process.env.WORKBENCH_PORT||4317),{workA
     if(ext==='.svg')res.setHeader('Content-Security-Policy',"default-src 'none'; style-src 'unsafe-inline'; sandbox");
     if(fs.statSync(f).size>30_000_000)throw Error('Image too large');
     res.writeHead(200,{'Content-Type':mime,'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'});return fs.createReadStream(f).pipe(res);
+   }
+   if(route==='/api/video'&&['GET','HEAD'].includes(req.method)){
+    const rel=url.searchParams.get('path')||'';
+    if(!/\.mp4$/i.test(rel))throw Error('Only MP4 video is supported');
+    const file=safeFile(url.searchParams.get('project'),rel);
+    const stat=fs.statSync(file);
+    if(!stat.isFile())throw Error('Select an MP4 file');
+    const {size}=stat;
+    const headers={'Content-Type':'video/mp4','Accept-Ranges':'bytes','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'};
+    let start=0,end=size-1,status=200;
+    if(req.method==='GET'&&req.headers.range){
+     const range=/^bytes=(\d*)-(\d*)$/i.exec(req.headers.range);
+     if(range&&(range[1]||range[2])){
+      start=range[1]?Number(range[1]):Math.max(0,size-Number(range[2]));
+      end=range[1]&&range[2]?Math.min(end,Number(range[2])):end;
+     }
+     if(!range||(!range[1]&&!range[2])||start>=size||end<start){
+      res.writeHead(416,{...headers,'Content-Range':'bytes */'+size});return res.end();
+     }
+     status=206;
+     headers['Content-Range']=`bytes ${start}-${end}/${size}`;
+    }
+    res.writeHead(status,{...headers,'Content-Length':end-start+1});
+    if(req.method==='HEAD'||size===0)return res.end();
+    await pipelineBackup(fs.createReadStream(file,{start,end}),res).catch(error=>res.destroy(error));
+    return;
    }
    if(route==='/api/references'&&req.method==='POST')return json(res,201,workspace.reference(b));
    if(route==='/api/references'&&req.method==='GET'){const pid=url.searchParams.get('project');findProject(pid);const rid=url.searchParams.get('id');if(rid){const ref=db.references.find(r=>r.projectId===pid&&r.id===rid);if(!ref)throw Error('Reference not found');return json(res,200,ref);}return json(res,200,db.references.filter(r=>r.projectId===pid).map(({text,...reference})=>reference));}
@@ -1201,6 +1245,7 @@ export function startServer(port=Number(process.env.WORKBENCH_PORT||4317),{workA
     if(stat.isDirectory())return json(res,200,{type:'directory',entries:fs.readdirSync(f,{withFileTypes:true}).filter(e=>!['.git','node_modules','dist'].includes(e.name)).map(e=>({name:e.name,directory:e.isDirectory()})).sort((a,b)=>Number(b.directory)-Number(a.directory)||a.name.localeCompare(b.name))});
     if(/\.pdf$/i.test(rel))return json(res,200,{type:'pdf',hash:stat.size+':'+stat.mtimeMs});
     if(/\.(png|jpe?g|webp|gif|svg)$/i.test(rel))return json(res,200,{type:'image',hash:stat.size+':'+stat.mtimeMs});
+    if(/\.mp4$/i.test(rel))return json(res,200,{type:'video',hash:stat.size+':'+stat.mtimeMs});
     if(/\.(docx|xlsx)$/i.test(rel)){
      if(stat.size>10_000_000)throw Error('Office previews support files up to 10 MB');
      const {officePreview}=await import('./office-preview.mjs');
@@ -1212,6 +1257,7 @@ export function startServer(port=Number(process.env.WORKBENCH_PORT||4317),{workA
    }
    if(route==='/api/files'&&req.method==='PUT'){
     const f=safeFile(b.project,b.path);if(!fs.statSync(f).isFile())throw Error('Select a file');
+    if(/\.mp4$/i.test(f))throw Error('Cannot save binary or oversized file as text');
     const before=fs.readFileSync(f);if(b.baseHash&&digest(before)!==b.baseHash)throw Error('File changed on disk. Reload or keep your draft before saving.');
     const content=String(b.content);if(content.length>2_000_000||/\.(pdf|png|jpe?g|webp|gif)$/i.test(f)||before.includes(0))throw Error('Cannot save binary or oversized file as text');
     fs.writeFileSync(f,content);pair.saved({projectId:b.project,path:b.path,editorId:b.editorId,content});
@@ -1288,7 +1334,7 @@ export function startServer(port=Number(process.env.WORKBENCH_PORT||4317),{workA
  server.listen(port,listenHost,()=>{agentBrowserOrigin='http://127.0.0.1:'+server.address().port;console.log('Workbench runtime listening on '+listenHost+':'+server.address().port);triggers.start();scheduleTimer=setInterval(runSchedules,15000);scheduleTimer.unref();
   authTimer=setInterval(()=>void workAuth.recheck().then(stopLockedWork),15000);authTimer.unref();
  });
- server.on('close',()=>{connections.close();research.close();council.close();previews.close();clearInterval(chatCleanup);triggers.stop();clearInterval(scheduleTimer);clearInterval(authTimer);for(const j of db.jobs.filter(j=>j.status==='running')){j.cancelled=true;runs.get(j.id)?.kill();}});
+ server.on('close',()=>{void mcp.close();connections.close();research.close();council.close();previews.close();clearInterval(chatCleanup);triggers.stop();clearInterval(scheduleTimer);clearInterval(authTimer);for(const j of db.jobs.filter(j=>j.status==='running')){j.cancelled=true;runs.get(j.id)?.kill();}});
  return server;
 }
 if(process.argv[1]&&path.resolve(process.argv[1])===fileURLToPath(import.meta.url)){

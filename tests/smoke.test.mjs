@@ -28,5 +28,28 @@ test('workspace API creates projects, sessions, schedules and restricts file pat
   assert.match(await (await fetch(url)).text(),/Project preview/);
   assert.equal((await fetch(previewOrigin+'/.env')).status,404);
   assert.equal((await fetch(base+'/api/state',{headers:{Origin:previewOrigin}})).status,403);
+  const video=Buffer.from('test video bytes');
+  fs.writeFileSync(path.join(p.path,'sample clip.MP4'),video);
+  const query=new URLSearchParams({project:p.id,path:'sample clip.MP4'});
+  const metadata=await (await fetch(base+'/api/files?'+query)).json();
+  assert.equal(metadata.type,'video');
+  assert.equal(metadata.content,undefined);
+  const videoUrl=base+'/api/video?'+query;
+  const head=await fetch(videoUrl,{method:'HEAD'});
+  assert.equal(head.headers.get('content-type'),'video/mp4');
+  assert.equal(head.headers.get('accept-ranges'),'bytes');
+  assert.equal(head.headers.get('content-length'),String(video.length));
+  assert.deepEqual(Buffer.from(await (await fetch(videoUrl)).arrayBuffer()),video);
+  for(const [range,start,end] of [['bytes=2-5',2,5],['bytes=13-',13,15],['bytes=-4',12,15]]){
+   const partial=await fetch(videoUrl,{headers:{Range:range}});
+   assert.equal(partial.status,206);
+   assert.equal(partial.headers.get('content-range'),`bytes ${start}-${end}/${video.length}`);
+   assert.deepEqual(Buffer.from(await partial.arrayBuffer()),video.subarray(start,end+1));
+  }
+  const invalid=await fetch(videoUrl,{headers:{Range:'bytes=99-100'}});
+  assert.equal(invalid.status,416);
+  assert.equal(invalid.headers.get('content-range'),'bytes */'+video.length);
+  assert.equal((await fetch(videoUrl,{headers:{Origin:previewOrigin}})).status,403);
+  assert.equal((await fetch(base+'/api/video?'+new URLSearchParams({project:p.id,path:'../outside.mp4'}))).status,400);
  }finally{await new Promise(r=>server.close(r));fs.rmSync(dir,{recursive:true,force:true});}
 });

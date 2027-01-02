@@ -80,6 +80,7 @@ export default function DeepResearchPanel({project,api,initialId}){
  const [savedReport,L]=useState(null);
  const [runs,H]=useState([]),[selected,S]=useState(initialId||null),[run,R]=useState(null),[error,E]=useState(''),[busy,B]=useState(false);
  const [settings,G]=useState(false),[templateMode,T]=useState('deep'),[key,K]=useState('');
+ const [resumeProvider,U]=useState('');
  const pid=project?.id||null,scope=pid?'project='+encodeURIComponent(pid):'scope=global';
  async function load(){
   const [c,m,h]=await Promise.all([api('research/config'),api('research/templates'),api('research?'+scope)]);
@@ -98,8 +99,8 @@ export default function DeepResearchPanel({project,api,initialId}){
   poll();return()=>{live=false;clearTimeout(timer);};
  },[scope,selected,api]);
  async function action(fn){B(true);E('');try{await fn();}catch(e){E(e.message);}finally{B(false);}}
- function fresh(){S(null);R(null);Q('');G(false);E('');}
- function open(id){R(null);S(id);G(false);E('');}
+ function fresh(){S(null);R(null);Q('');G(false);E('');U('');}
+ function open(id){R(null);S(id);G(false);E('');U('');}
  async function start(e){e.preventDefault();await action(async()=>{const r=await api('research','POST',{projectId:pid,question,mode,model,agentModels,reportDetails});open(r.id);Q('');});}
  async function saveTemplate(draft){await api('research/templates','POST',draft);M(await api('research/templates'));}
  async function configure(e){e.preventDefault();await action(async()=>{const result=await api('research/config','POST',{apiKey:key});C(old=>({...old,...result}));K('');});}
@@ -111,11 +112,12 @@ export default function DeepResearchPanel({project,api,initialId}){
   {error&&<p role="alert" className="council-error">{error}</p>}
   {settings?<div className="research-settings">
    <h3>Web search</h3>
-   <label>Search provider<select value={config?.selected||'duckduckgo'} disabled={busy} onChange={e=>selectSearch(e.target.value)}>
+   <label>Search provider<select value={config?.selected||'bing'} disabled={busy} onChange={e=>selectSearch(e.target.value)}>
+    <option value="bing">Bing RSS · free, no key</option>
     <option value="duckduckgo">DuckDuckGo · free, no key</option>
     <option value="brave" disabled={!config?.braveConfigured}>Brave Search · API key</option>
    </select></label>
-   <p className="sub">{config?.selected==='brave'?'Search queries are sent to Brave.':'Search queries are sent to DuckDuckGo. Free HTML search may be rate-limited or unavailable.'}</p>
+   <p className="sub">{config?.selected==='brave'?'Search queries are sent to Brave.':config?.selected==='duckduckgo'?'Search queries are sent to DuckDuckGo. Free HTML search may be rate-limited or unavailable.':'Search queries are sent to Bing RSS. This keyless endpoint may be rate-limited or unavailable.'}</p>
    {!config?.environment&&<form onSubmit={configure}><label>Optional Brave Search API key<input type="password" autoComplete="off" value={key} onChange={e=>K(e.target.value)}/></label>
     <button className="primary" disabled={busy||!config?.secureStorage||!key.trim()}>Save search key and select Brave</button>
     {!config?.secureStorage&&<p className="sub">Use the desktop app or set BRAVE_SEARCH_API_KEY on the host.</p>}</form>}
@@ -150,11 +152,18 @@ export default function DeepResearchPanel({project,api,initialId}){
     <h3>{run.question}</h3><p role="status">{run.status} · {run.stage} · Round {run.round}</p>
     {run.status==='running'&&run.agent&&<p className="sub">Active agent · {config?.agents?.find(a=>a.id===run.agent)?.name||run.agent}</p>}
     <p className="sub">{run.usage.searches} searches · {run.usage.documents} documents · {run.usage.modelCalls} model calls</p>
-    {run.error&&<p className="council-error">{run.error}</p>}
+    {run.error&&<p className="council-error" role="alert">{run.error}</p>}
+    {['failed','interrupted','stopped'].includes(run.status)&&<>
+     <label>Resume search provider<select value={resumeProvider||run.searchProvider||config?.selected||'bing'} onChange={e=>U(e.target.value)}>
+      <option value="bing">Bing RSS · free, no key</option><option value="duckduckgo">DuckDuckGo · free, no key</option>
+      <option value="brave" disabled={!config?.braveConfigured}>Brave Search · API key</option>
+     </select></label>
+     <button className="secondary" onClick={()=>G(true)}>Open search settings</button>
+    </>}
     <div className="research-actions">
      {run.status==='running'?<button className="secondary" disabled={busy} onClick={()=>action(async()=>{await api('research/stop','POST',{id:run.id});})}>Stop</button>:
       <><button className="secondary" disabled={busy} onClick={()=>{if(confirm('Delete this research run?'))action(async()=>{await api('research/run','DELETE',{id:run.id});fresh();});}}>Delete</button>
-       {['stopped','interrupted','failed'].includes(run.status)&&<button className="primary" disabled={busy} onClick={()=>action(async()=>{R(await api('research/resume','POST',{id:run.id}));})}>Resume</button>}</>}
+       {['stopped','interrupted','failed'].includes(run.status)&&<button className="primary" disabled={busy} onClick={()=>action(async()=>{R(await api('research/resume','POST',{id:run.id,searchProvider:resumeProvider||run.searchProvider||config?.selected||'bing'}));U('');})}>Resume</button>}</>}
      {run.report&&<button className="secondary" onClick={()=>textFile('research-'+run.id+'.md',run.report)}>Export Markdown</button>}
      {run.report&&['completed','incomplete'].includes(run.status)&&<StyledExports kind="reports" id={run.id}/>}
      {run.report&&<button className="secondary" disabled={busy} onClick={()=>action(()=>downloadBundle(run.id))}>Export with assets</button>}
